@@ -11,7 +11,6 @@
 namespace foundation
 {
 
-// One pending job, one active job. A replaced job can never publish its result.
 class latest_job_queue
 {
 public:
@@ -19,12 +18,9 @@ public:
     {
         std::string key;
         std::stop_token stop;
-        // Monotonic per queue; newer requests always have larger serials.
         std::uint64_t serial{};
     };
 
-    // invalidate(serial) runs under the queue lock before a worker can see the job,
-    // so state published for this serial cannot race with the job's own result.
     template<class Invalidate>
     std::uint64_t request(std::string key, Invalidate&& invalidate)
     {
@@ -73,4 +69,4 @@ private:
     std::stop_source m_active;
 };
 
-} // namespace foundation
+}

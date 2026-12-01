@@ -8,8 +8,6 @@
 
 namespace platform::windows
 {
-// Activation of configured key bindings from the physical key state: always on, while held, or toggled by each
-// press. Toggle state is kept per virtual key, so bindings that share a key toggle together.
 class key_activation
 {
 public:
@@ -56,4 +54,4 @@ private:
 {
     return key_activations().active(mode, key, always_mode, hold_mode, toggle_mode);
 }
-} // namespace platform::windows
+}

@@ -56,8 +56,6 @@ namespace
 
 namespace nd = resources::nades;
 
-// The map-name probe can return anything from a bare identifier to a full
-// vpk path, so reduce whatever it found to the plain level name.
 [[nodiscard]] std::string_view normalize_map(std::string_view raw)
 {
     if (const auto slash = raw.find_last_of("/\\"); slash != std::string_view::npos)
@@ -86,7 +84,6 @@ namespace nd = resources::nades;
     return nullptr;
 }
 
-// Angular distance between the current view and a lineup's stored angles.
 [[nodiscard]] float angle_error(const foundation::vec3& view_angles, float pitch, float yaw)
 {
     const auto dx = pitch - view_angles.x;
@@ -159,7 +156,7 @@ namespace nd = resources::nades;
 }
 
 
-} // namespace
+}
 
 std::uint8_t nade_helper_t::resolve_kind(std::uintptr_t weapon_vdata)
 {
@@ -234,8 +231,6 @@ std::string nade_helper_t::throw_instruction(const lineup_view& lineup)
         append("Jump");
     }
 
-    // vformat, not format: the format string is a translation looked up at
-    // runtime, so it cannot be a compile-time checked literal.
     const std::string button{button_name(lineup.throw_strength)};
 
     if (keys.empty())
@@ -297,7 +292,6 @@ bool nade_helper_t::collect(const foundation::vec3& player_pos, std::vector<line
         });
     }
 
-    // Nearest last: painters order, so the closest plaque ends up on top.
     std::sort(out.begin(), out.end(),
               [](const lineup_view& a, const lineup_view& b) { return a.distance > b.distance; });
 
@@ -377,8 +371,6 @@ void nade_helper_t::on_render(render::draw::draw_list& draw_list)
     static_cast<void>(game::camera().sample(unused_origin, view_angles));
     const auto armed_index = select_armed(m_render_scratch, view_angles);
 
-    // Once the player is standing on a spot, everything else on the map is
-    // noise -- they have already chosen. Draw only what belongs to this spot.
     const auto occupied = armed_index >= 0;
 
     for (std::size_t i = 0; i < m_render_scratch.size(); ++i)
@@ -463,7 +455,6 @@ void nade_helper_t::draw_text_plaque(render::draw::draw_list& draw_list, float c
         im->AddRectFilled({x, y}, {x + box_w, y + box_h},
                           render::draw::draw_list::to_im_color(scale_alpha(cfg.plaque_background)), 4.0f);
 
-        // A thin accent edge keeps the plaque readable against bright walls.
         im->AddLine({x, y + 3.0f}, {x, y + box_h - 3.0f}, render::draw::draw_list::to_im_color(scale_alpha(accent)),
                     2.0f);
     }
@@ -497,12 +488,9 @@ void nade_helper_t::draw_plaque(render::draw::draw_list& draw_list, const lineup
             subtitle += "  ";
         }
 
-        // 52 units to the metre. The unit suffix is translated; the number is not.
         subtitle += std::format("{:.0f}{}", lineup.distance / 52.0f, render::localization::tr("m"));
     }
 
-    // Fade out over the last third of the draw range so distant spots do not
-    // pile up into an unreadable wall of text.
     const auto fade_start = cfg.draw_distance * 0.66f;
     const auto fade =
         lineup.distance <= fade_start
@@ -510,7 +498,6 @@ void nade_helper_t::draw_plaque(render::draw::draw_list& draw_list, const lineup
             : std::clamp(1.0f - (lineup.distance - fade_start) / std::max(cfg.draw_distance - fade_start, 1.0f), 0.0f,
                          1.0f);
 
-    // The world point is the anchor's bottom, so lift the box above it.
     const auto [_, title_h] = render::draw::measure_text(lineup.name, render::fonts().menu_semibold_13);
     draw_text_plaque(draw_list, screen.x, screen.y - (title_h + 26.0f), lineup.name, subtitle, cfg.plaque_accent, fade);
 }
@@ -570,8 +557,6 @@ void nade_helper_t::draw_aim_guidance(render::draw::draw_list& draw_list, const 
         return;
     }
 
-    // Alternatives sharing this stand point stay as a bare dot: enough to show
-    // another lineup exists, not enough to compete with the chosen one.
     if (!selected)
     {
         draw_list.add_circle(screen.x, screen.y, 4.0f, cfg.aim_marker, 16, 1.0f);
@@ -606,8 +591,6 @@ void nade_helper_t::draw_aim_guidance(render::draw::draw_list& draw_list, const 
         return;
     }
 
-    // On target: the plaque has done its job and would only cover the very spot
-    // being aimed at, so drop back to a plain label under the marker.
     const auto* font = render::fonts().menu_regular_12;
     if (!font)
     {
@@ -1115,8 +1098,6 @@ void nade_helper_t::drive_throw(const std::uintptr_t pawn, const std::uintptr_t 
 
             if (after_jump == 0)
             {
-                // A distinct worker iteration is the ordering barrier for the classic
-                // same-tick jump throw.  No artificial gameplay delay is introduced.
                 if (now > m_phase_started)
                     finish_throw(tick);
                 return;
@@ -1138,8 +1119,6 @@ void nade_helper_t::drive_throw(const std::uintptr_t pawn, const std::uintptr_t 
             return;
         }
         case throw_phase::complete:
-            // Keep +jump asserted through one complete simulation sample after the
-            // grenade release. An immediate down/up pair can fall between usercmd polls.
             if (tick != m_phase_tick)
                 cancel_throw(true);
             return;
@@ -1197,8 +1176,6 @@ void nade_helper_t::aim_at(const lineup_view& lineup, const foundation::vec3& vi
     }
     m_last_aim_update = now;
 
-    // Sub-pixel remainder is carried between ticks, otherwise the truncation
-    // below would stall the aim short of the target on low smoothing values.
     m_aim_error.x += -delta_y / deg_per_pixel;
     m_aim_error.y += delta_x / deg_per_pixel;
 
@@ -1214,4 +1191,4 @@ void nade_helper_t::aim_at(const lineup_view& lineup, const foundation::vec3& vi
     }
 }
 
-} // namespace features::misc
+}

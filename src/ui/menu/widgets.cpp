@@ -15,6 +15,7 @@
 #include <d3dcompiler.h>
 
 #include <ui/menu/internal.hpp>
+#include <ui/menu/library_widgets.hpp>
 
 namespace ui::menu::detail
 {
@@ -141,14 +142,13 @@ void draw_checkmark(ImDrawList* draw, ImVec2 center, ImU32 color, float amount, 
     draw->AddLine(b, b + (c - b) * std::clamp(t, 0.0f, 1.0f), color, thickness);
 }
 
-void draw_dropdown_chevron(ImDrawList* draw, ImVec2 center, ImU32 color, float open_amount)
+void draw_dropdown_chevron(ImDrawList* draw, ImVec2 center, ImU32 color)
 {
-    const auto points = ui::menu::chevron(open_amount);
-    const auto left = center + ImVec2{points[0].x, points[0].y};
-    const auto middle = center + ImVec2{points[1].x, points[1].y};
-    const auto right = center + ImVec2{points[2].x, points[2].y};
-    draw->AddLine(left, middle, color, 1.55f);
-    draw->AddLine(middle, right, color, 1.55f);
+    const auto shape = ui::menu::chevron();
+    center = {std::floor(center.x) + 0.5f, std::floor(center.y) + 0.5f};
+    const ImVec2 points[]{center + ImVec2{shape[0].x, shape[0].y}, center + ImVec2{shape[1].x, shape[1].y},
+                          center + ImVec2{shape[2].x, shape[2].y}};
+    draw->AddPolyline(points, 3, color, 0, 1.5f);
 }
 
 void select_row(const char* label, int& value, std::span<const char* const> options)
@@ -169,8 +169,7 @@ void select_row(const char* label, int& value, std::span<const char* const> opti
     begin_row(label, control_width);
     const auto index = std::clamp(value, 0, static_cast<int>(options.size()) - 1);
     const auto button_id = ImGui::GetID("##select_button");
-    ImGui::InvisibleButton("##select_button", {control_width, control_height});
-    if (ImGui::IsItemClicked())
+    if (ImGui::InvisibleButton("##select_button", {control_width, control_height}, ImGuiButtonFlags_EnableNav))
     {
         ImGui::OpenPopup("##options");
     }
@@ -193,32 +192,29 @@ void select_row(const char* label, int& value, std::span<const char* const> opti
     button_draw->AddRect(button_min, button_max, packed(control_border), 9.0f, 0, 1.0f);
     const auto* selected_text = render::localization::tr(options[index]);
     const auto label_size = ImGui::CalcTextSize(selected_text);
-    // Clipped short of the arrow so an over-long value cannot spill past the
-    // button's own background and collide with the chevron.
     button_draw->PushClipRect(button_min, {button_max.x - 28.0f, button_max.y}, true);
     button_draw->AddText({button_min.x + 12.0f, button_min.y + (control_height - label_size.y) * 0.5f},
                          packed(k_text_main), selected_text);
     button_draw->PopClipRect();
 
     draw_dropdown_chevron(button_draw, {button_max.x - 15.0f, button_min.y + control_height * 0.5f},
-                          packed(mix(k_text_muted, k_text_main, std::max(hover_t, open_t))), open_t);
+                          packed(mix(k_text_muted, k_text_main, std::max(hover_t, open_t))));
 
-    const auto popup_height = 8.0f + options.size() * option_height;
-    auto popup_position = ImVec2{button_min.x, button_max.y + 4.0f};
-    if (popup_position.y + popup_height > settings_bounds_max().y - 8.0f)
-        popup_position.y = button_min.y - popup_height - 4.0f;
-    // Right-aligned with the button, so a popup wider than the control grows
-    // back into the card instead of off its right edge.
-    popup_position.x = std::max(button_max.x - popup_width, settings_bounds_min().x + 8.0f);
-    ImGui::SetNextWindowPos(popup_position, ImGuiCond_Always);
-    ImGui::SetNextWindowSize({popup_width, popup_height}, ImGuiCond_Always);
+    const auto room_min = settings_bounds_min();
+    const auto room_max = settings_bounds_max();
+    const auto content_height = 8.0f + static_cast<float>(options.size()) * option_height;
+    const auto popup = ui::menu::dropdown_bounds({button_min.x, button_min.y}, {button_max.x, button_max.y},
+                                                  {room_min.x, room_min.y}, {room_max.x, room_max.y},
+                                                  popup_width, content_height);
+    const bool scroll = popup.height < content_height;
+    ImGui::SetNextWindowPos({popup.x, popup.y}, ImGuiCond_Always);
+    ImGui::SetNextWindowSize({popup.width, popup.height}, ImGuiCond_Always);
     ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4{0, 0, 0, 0});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 8.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0.0f, 0.0f});
-    if (ImGui::BeginPopup("##options", ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
-                                           ImGuiWindowFlags_NoBackground))
+    if (ImGui::BeginPopup("##options", ImGuiWindowFlags_NoBackground | (scroll ? ImGuiWindowFlags_AlwaysVerticalScrollbar : 0)))
     {
         const auto popup_min = ImGui::GetWindowPos();
         const auto popup_max = ImVec2{popup_min.x + ImGui::GetWindowSize().x, popup_min.y + ImGui::GetWindowSize().y};
@@ -228,12 +224,13 @@ void select_row(const char* label, int& value, std::span<const char* const> opti
         soft_shadow(popup_draw, popup_min, popup_max, 10.0f, {0.0f, 6.0f}, 12.0f, {0.0f, 0.0f, 0.0f, 1.0f}, 0.72f);
         draw_popup_surface(popup_draw, popup_min, popup_max, 10.0f);
         popup_draw->PopClipRect();
+        const float option_width = std::max(1.0f, popup.width - 8.0f - (scroll ? ImGui::GetStyle().ScrollbarSize : 0.0f));
         for (int i = 0; i < static_cast<int>(options.size()); ++i)
         {
             ImGui::PushID(i);
-            ImGui::SetCursorScreenPos(popup_min + ImVec2{4.0f, 4.0f + option_height * i});
+            ImGui::SetCursorScreenPos(popup_min + ImVec2{4.0f, 4.0f + option_height * i - ImGui::GetScrollY()});
             const auto option_id = ImGui::GetID("##option");
-            ImGui::InvisibleButton("##option", {popup_width - 8.0f, option_height});
+            const bool pressed = ImGui::InvisibleButton("##option", {option_width, option_height}, ImGuiButtonFlags_EnableNav);
             const auto option_hovered = ImGui::IsItemHovered();
             pointer_cursor_if_hovered();
             const auto option_min = ImGui::GetItemRectMin();
@@ -258,7 +255,7 @@ void select_row(const char* label, int& value, std::span<const char* const> opti
                                 render::localization::tr(options[i]));
             draw_checkmark(popup_draw, {option_max.x - 16.0f, option_min.y + option_height * 0.5f},
                            packed(ImVec4{k_accent.x, k_accent.y, k_accent.z, selected_t}), selected_t);
-            if (ImGui::IsItemClicked())
+            if (pressed)
             {
                 value = i;
                 ImGui::CloseCurrentPopup();
@@ -295,8 +292,7 @@ void multiselect_row(const char* label, int& mask, std::span<const std::pair<con
     }
 
     const auto button_id = ImGui::GetID("##multiselect_button");
-    ImGui::InvisibleButton("##multiselect_button", {control_width, control_height});
-    if (ImGui::IsItemClicked())
+    if (ImGui::InvisibleButton("##multiselect_button", {control_width, control_height}, ImGuiButtonFlags_EnableNav))
         ImGui::OpenPopup("##multi_options");
     pointer_cursor_if_hovered();
     const auto button_hovered = ImGui::IsItemHovered();
@@ -322,27 +318,28 @@ void multiselect_row(const char* label, int& mask, std::span<const std::pair<con
     button_draw->PopClipRect();
 
     draw_dropdown_chevron(button_draw, {button_max.x - 15.0f, button_min.y + control_height * 0.5f},
-                          packed(mix(k_text_muted, k_text_main, std::max(hover_t, open_t))), open_t);
+                          packed(mix(k_text_muted, k_text_main, std::max(hover_t, open_t))));
 
     auto popup_width = control_width;
     for ([[maybe_unused]] const auto& [name, bit] : options)
     {
         popup_width = std::max(popup_width, ImGui::CalcTextSize(render::localization::tr(name)).x + 58.0f);
     }
-    const auto popup_height = 8.0f + options.size() * option_height;
-    auto popup_position = ImVec2{button_min.x, button_max.y + 4.0f};
-    if (popup_position.y + popup_height > settings_bounds_max().y - 8.0f)
-        popup_position.y = button_min.y - popup_height - 4.0f;
-    popup_position.x = std::max(button_max.x - popup_width, settings_bounds_min().x + 8.0f);
-    ImGui::SetNextWindowPos(popup_position, ImGuiCond_Always);
-    ImGui::SetNextWindowSize({popup_width, popup_height}, ImGuiCond_Always);
+    const auto room_min = settings_bounds_min();
+    const auto room_max = settings_bounds_max();
+    const auto content_height = 8.0f + static_cast<float>(options.size()) * option_height;
+    const auto popup = ui::menu::dropdown_bounds({button_min.x, button_min.y}, {button_max.x, button_max.y},
+                                                  {room_min.x, room_min.y}, {room_max.x, room_max.y},
+                                                  popup_width, content_height);
+    const bool scroll = popup.height < content_height;
+    ImGui::SetNextWindowPos({popup.x, popup.y}, ImGuiCond_Always);
+    ImGui::SetNextWindowSize({popup.width, popup.height}, ImGuiCond_Always);
     ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4{0, 0, 0, 0});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 8.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0.0f, 0.0f});
-    if (ImGui::BeginPopup("##multi_options", ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
-                                                 ImGuiWindowFlags_NoBackground))
+    if (ImGui::BeginPopup("##multi_options", ImGuiWindowFlags_NoBackground | (scroll ? ImGuiWindowFlags_AlwaysVerticalScrollbar : 0)))
     {
         const auto popup_min = ImGui::GetWindowPos();
         const auto popup_max = ImVec2{popup_min.x + ImGui::GetWindowSize().x, popup_min.y + ImGui::GetWindowSize().y};
@@ -351,12 +348,13 @@ void multiselect_row(const char* label, int& mask, std::span<const std::pair<con
         soft_shadow(popup_draw, popup_min, popup_max, 10.0f, {0.0f, 6.0f}, 12.0f, {0.0f, 0.0f, 0.0f, 1.0f}, 0.72f);
         draw_popup_surface(popup_draw, popup_min, popup_max, 10.0f);
         popup_draw->PopClipRect();
+        const float option_width = std::max(1.0f, popup.width - 8.0f - (scroll ? ImGui::GetStyle().ScrollbarSize : 0.0f));
         for (int i = 0; i < static_cast<int>(options.size()); ++i)
         {
             ImGui::PushID(i);
-            ImGui::SetCursorScreenPos(popup_min + ImVec2{4.0f, 4.0f + option_height * i});
+            ImGui::SetCursorScreenPos(popup_min + ImVec2{4.0f, 4.0f + option_height * i - ImGui::GetScrollY()});
             const auto option_id = ImGui::GetID("##multi_option");
-            ImGui::InvisibleButton("##multi_option", {popup_width - 8.0f, option_height});
+            const bool pressed = ImGui::InvisibleButton("##multi_option", {option_width, option_height}, ImGuiButtonFlags_EnableNav);
             const auto option_hovered = ImGui::IsItemHovered();
             pointer_cursor_if_hovered();
             const auto option_min = ImGui::GetItemRectMin();
@@ -384,8 +382,8 @@ void multiselect_row(const char* label, int& mask, std::span<const std::pair<con
                                  option_min.y + (option_height - ImGui::GetTextLineHeight()) * 0.5f},
                                 packed(mix(k_text_muted, k_text_main, std::max(option_hover_t, selected_t))),
                                 render::localization::tr(options[i].first));
-            if (ImGui::IsItemClicked())
-                mask ^= bit; // toggle, keep popup open
+            if (pressed)
+                mask ^= bit;
             ImGui::PopID();
         }
         ImGui::EndPopup();
@@ -491,7 +489,7 @@ int filter_filename_char(ImGuiInputTextCallbackData* data)
     const auto c = data->EventChar;
     if (c < 32 || c == '\\' || c == '/' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' ||
         c == '|')
-        return 1; // discard
+        return 1;
     return 0;
 }
 
@@ -514,53 +512,150 @@ void text_input_row(const char* label, char* buffer, std::size_t size)
     end_row();
 }
 
-void keybind_row(const char* label, int& value, bool keyboard_only, bool game_control)
+namespace
 {
-    begin_row(label, 130.0f);
-    const auto listening = g_listening_key == &value;
-    const auto pulse = listening ? 0.8f + std::sin(static_cast<float>(ImGui::GetTime()) * 6.28318f) * 0.2f : 1.0f;
-    ImGui::PushStyleColor(ImGuiCol_Button, listening ? ImVec4{k_accent.x, k_accent.y, k_accent.z, pulse} : k_bg_panel);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, listening ? k_accent : k_bg_hover);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
-    const auto text = listening ? std::string("...") : std::format("[ {} ]", key_name(value));
+enum class bind_rejection { none, mouse, reserved };
 
-    if (ImGui::Button(text.c_str(), {130.0f, 28.0f}) && !listening)
+constexpr ImVec4 bind_warning{0.96f, 0.74f, 0.38f, 1.0f};
+
+const char* bind_rejection_text(const bind_rejection rejection)
+{
+    switch (rejection)
     {
-        g_listening_key = &value;
-        g_listening_start_frame = ImGui::GetFrameCount();
+        case bind_rejection::mouse: return "Keyboard only";
+        case bind_rejection::reserved: return "Reserved key";
+        default: return nullptr;
+    }
+}
+}
+
+void keybind_row(const char* label, int& value, bool keyboard_only, bool game_control, const char* shared_with)
+{
+    static bind_rejection rejection{};
+    const auto cancel_capture = []
+    {
+        g_listening_key = 0;
         g_listening_armed = false;
+        rejection = bind_rejection::none;
+    };
+    begin_row(label, 130.0f);
+    const auto id = ImGui::GetID("##binding");
+    const int frame = ImGui::GetFrameCount();
+    const bool focus_lost = ImGui::GetIO().AppFocusLost;
+    if (focus_lost || (g_listening_key == id && g_listening_seen_frame < frame - 1))
+        cancel_capture();
+
+    const bool listening = g_listening_key == id;
+    const auto* reason = listening ? bind_rejection_text(rejection) : nullptr;
+    const auto caption = listening
+        ? std::string(render::localization::tr(reason ? reason : (g_listening_armed ? "Press a key" : "Release keys")))
+        : key_name(value);
+    const bool shared = !listening && shared_with;
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+    ImGui::PushStyleColor(ImGuiCol_Button, listening ? mix(k_bg_panel, k_accent, 0.17f) : k_bg_panel);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, k_bg_hover);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, k_bg_hover);
+    ImGui::PushStyleColor(ImGuiCol_Border, reason || shared ? bind_warning : (listening ? k_accent : k_border));
+    ImGui::PushStyleColor(ImGuiCol_Text, reason ? bind_warning : (value || listening ? k_text_main : k_text_muted));
+
+    const bool activated = ImGui::Button((caption + "###binding").c_str(), {130.0f, 28.0f});
+    if (activated && !listening && !focus_lost)
+    {
+        g_listening_key = id;
+        g_listening_start_frame = frame;
+        g_listening_armed = false;
+        rejection = bind_rejection::none;
     }
     pointer_cursor_if_hovered();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor(2);
-
-    if (g_listening_key == &value && ImGui::GetFrameCount() > g_listening_start_frame)
+    const bool hovered = ImGui::IsItemHovered();
+    if (shared)
+    {
+        const auto min = ImGui::GetItemRectMin();
+        const auto max = ImGui::GetItemRectMax();
+        ImGui::GetWindowDrawList()->AddCircleFilled({max.x - 10.0f, (min.y + max.y) * 0.5f}, 2.5f,
+                                                   packed(bind_warning));
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort) && ImGui::BeginTooltip())
+    {
+        if (shared)
+            ImGui::TextColored(bind_warning, "%s: %s", render::localization::tr("Also assigned to"),
+                               render::localization::tr(shared_with));
+        if (reason)
+            ImGui::TextColored(bind_warning, "%s", render::localization::tr(reason));
+        ImGui::TextUnformatted(render::localization::tr(
+            keyboard_only ? "Esc cancels; Delete clears" : "Esc cancels; Delete clears; click here to assign M1"));
+        ImGui::EndTooltip();
+    }
+    ImGui::PopStyleColor(5);
+    ImGui::PopStyleVar(2);
+    if (listening && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !hovered)
+        cancel_capture();
+    if (g_listening_key == id)
+        g_listening_seen_frame = frame;
+    if (g_listening_key == id && frame > g_listening_start_frame)
     {
         if (!g_listening_armed)
         {
-            if (bind_input_is_down())
-            {
-                end_row();
-                return;
-            }
-            g_listening_armed = true;
-            end_row();
-            return;
+            g_listening_armed = !bind_input_is_down();
         }
-
-        if (const int key = pressed_bind_key())
+        else
         {
-            const bool mouse =
-                key == VK_LBUTTON || key == VK_RBUTTON || key == VK_MBUTTON || key == VK_XBUTTON1 || key == VK_XBUTTON2;
-            if ((!keyboard_only || !mouse) &&
-                (!game_control || key == VK_ESCAPE || !config::is_lifecycle_key(static_cast<std::uint16_t>(key))))
+            const bool primary_confirmed = activated && ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+            const int key = primary_confirmed ? VK_LBUTTON : pressed_bind_key();
+            if (key && (key != VK_LBUTTON || primary_confirmed))
             {
-                value = key == VK_ESCAPE ? 0 : key;
-                g_listening_key = nullptr;
-                g_listening_armed = false;
+                const bool mouse = key == VK_LBUTTON || key == VK_RBUTTON || key == VK_MBUTTON ||
+                    key == VK_XBUTTON1 || key == VK_XBUTTON2;
+                if (key == VK_ESCAPE || key == VK_DELETE)
+                {
+                    if (key == VK_DELETE)
+                        value = 0;
+                    cancel_capture();
+                }
+                else if (keyboard_only && mouse)
+                {
+                    rejection = bind_rejection::mouse;
+                }
+                else if (game_control && config::is_lifecycle_key(static_cast<std::uint16_t>(key)))
+                {
+                    rejection = bind_rejection::reserved;
+                }
+                else
+                {
+                    value = key;
+                    cancel_capture();
+                }
             }
         }
     }
+    end_row();
+}
+
+void reset_manual_binds_row(config::game_controls& controls)
+{
+    begin_row("Reset Game Binds", 140.0f);
+    if (pill_button("##open_reset", "Reset", 140.0f))
+        ImGui::OpenPopup("##confirm_bind_reset");
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, k_bg_popup);
+    ImGui::PushStyleColor(ImGuiCol_Border, k_border_light);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 11.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12.0f, 12.0f});
+    if (ImGui::BeginPopup("##confirm_bind_reset"))
+    {
+        ImGui::TextUnformatted(render::localization::tr("Restore default game binds?"));
+        if (pill_button("##cancel_bind_reset", "Cancel", 105.0f))
+            ImGui::CloseCurrentPopup();
+        ImGui::SameLine(0.0f, 8.0f);
+        if (pill_button("##apply_bind_reset", "Restore defaults", 150.0f, tone::accent))
+        {
+            controls = {};
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(2);
     end_row();
 }
 
@@ -704,7 +799,6 @@ void player_info_flag_settings_rows(config::visual_profile::player::info_flags& 
     multiselect_row("Active Flags", mask, options, (1 << 9) - 1);
     flags.flags = static_cast<std::uint16_t>(mask);
 
-    // Which flag's style is being edited is view state; ImGui keeps it per widget id.
     int& selected = *ImGui::GetStateStorage()->GetIntRef(ImGui::GetID("##info_flag_edit"), 0);
     static constexpr const char* names[]{"Money",   "Armor", "Defuse Kit", "Scoped",     "Defusing",
                                          "Flashed", "Ping",  "Distance",   "Bomb Damage"};
@@ -720,8 +814,6 @@ void chams_material_rows(config::visual_profile::chams::material& m)
     color_row("Color", m.color);
     toggle_row("Wireframe", m.wireframe);
 
-    // Only the parameters the selected material actually reads are shown;
-    // the rest keep their values so switching type back restores the tuning.
     switch (m.type)
     {
         case config::visual_profile::chams::shaded:
@@ -759,4 +851,4 @@ void chams_material_rows(config::visual_profile::chams::material& m)
             break;
     }
 }
-} // namespace ui::menu::detail
+}

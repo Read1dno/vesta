@@ -63,8 +63,6 @@ inline world_sampler& world()
     return value;
 }
 
-// Connects the adapters that read game memory to the process they read. Called once by whoever attached the
-// process (the application, or a diagnostic tool) before the first lookup; until then they find nothing.
 inline void bind_memory(const memory_services& services, const address_catalog& addresses)
 {
     variables().bind(services);
@@ -76,7 +74,7 @@ inline void bind_memory(const memory_services& services, const address_catalog& 
     world().bind(services, addresses);
 }
 
-} // namespace game
+}
 
 #define SCHEMA(class_name, field_id)                                                                                   \
     []() -> std::int32_t                                                                                               \
@@ -85,8 +83,6 @@ inline void bind_memory(const memory_services& services, const address_catalog& 
         return value;                                                                                                  \
     }()
 
-// Console variables live as long as the game process, so a found address is kept per call site; a miss is
-// looked up again on the next use.
 #define CONVAR(name_id)                                                                                                \
     []() -> std::uintptr_t                                                                                             \
     {                                                                                                                  \

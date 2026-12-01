@@ -60,7 +60,6 @@ struct worker_control
     {
         if (stopping())
             return;
-        // Match sleep_for's millisecond ceiling and its expired-deadline no-op.
         const auto millis = std::chrono::ceil<std::chrono::milliseconds>(duration).count();
         if (millis <= 0)
             return;
@@ -75,8 +74,6 @@ struct worker_control
     }
 };
 
-// Same timer/fallback scheduling as the existing precise poll, but both the
-// timer wait and its owning HANDLE now participate in managed shutdown.
 class precise_worker_wait final
 {
     static HANDLE create() noexcept
@@ -111,8 +108,6 @@ public:
                 return;
             }
         }
-        // Preserve the original sub-millisecond Sleep(0) fallback, not a new
-        // 1ms latency penalty for systems without a working waitable timer.
         if (duration >= std::chrono::milliseconds(1))
             m_control.sleep_for(std::chrono::milliseconds(duration.count() / 1000));
         else if (!m_control.stopping())
@@ -124,4 +119,4 @@ private:
     foundation::unique_handle m_timer;
 };
 
-} // namespace platform::windows
+}

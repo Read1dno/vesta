@@ -16,7 +16,6 @@ using json = nlohmann::json;
 
 namespace foundation
 {
-// JSON form of a colour: {"r":..,"g":..,"b":..,"a":..}. In the type's namespace so nlohmann finds it.
 void to_json(nlohmann::json& j, const rgba& color)
 {
     j = nlohmann::json{{"r", color.r}, {"g", color.g}, {"b", color.b}, {"a", color.a}};
@@ -29,12 +28,11 @@ void from_json(const nlohmann::json& j, rgba& color)
     j.at("b").get_to(color.b);
     j.at("a").get_to(color.a);
 }
-} // namespace foundation
+}
 
 namespace config
 {
 
-// Reads `key` into `value` when the document has it; a missing key keeps the current (default) value.
 template<typename value_t>
 void read_field(const json& j, const char* key, value_t& value)
 {
@@ -182,8 +180,6 @@ static void from_json(const json& j, combat_profile::global_settings& g)
     g.triggerbot_activation_mode =
         std::clamp(g.triggerbot_activation_mode, static_cast<int>(combat_profile::activation::hold),
                    static_cast<int>(combat_profile::activation::toggle));
-    // Legacy Simple was equivalent to unseeded Advanced with zero hitchance and
-    // only a pre-shot delay. Migrate it once while no longer serializing the mode.
     const auto legacy_simple_mode = j.value("triggerbot_mode", 0) == 1;
     if (j.contains("triggerbot_seed_type"))
         j.at("triggerbot_seed_type").get_to(g.triggerbot_seed_type);
@@ -206,6 +202,7 @@ static void from_json(const json& j, combat_profile::global_settings& g)
     g.triggerbot_outlier_delay_ms = std::clamp(g.triggerbot_outlier_delay_ms, 0, 500);
     g.triggerbot_delay_after_ms = std::clamp(g.triggerbot_delay_after_ms, 0, 1000);
     read_field(j, "triggerbot_reaction_time", g.triggerbot_reaction_time);
+    g.triggerbot_reaction_time = std::clamp(g.triggerbot_reaction_time, 0, 1000);
     if (legacy_simple_mode)
     {
         g.triggerbot_seed_type = combat_profile::seed_mode::none;
@@ -336,6 +333,7 @@ static void from_json(const json& j, combat_profile::group_overrides& o)
     o.triggerbot_outlier_delay_ms = std::clamp(o.triggerbot_outlier_delay_ms, 0, 500);
     o.triggerbot_delay_after_ms = std::clamp(o.triggerbot_delay_after_ms, 0, 1000);
     read_field(j, "triggerbot_reaction_time", o.triggerbot_reaction_time);
+    o.triggerbot_reaction_time = std::clamp(o.triggerbot_reaction_time, 0, 1000);
     if (legacy_simple_mode)
     {
         o.triggerbot_seed_type = combat_profile::seed_mode::none;
@@ -995,8 +993,6 @@ static void from_json(const json& j, visual_profile::player& p)
         read_field(l, "direct_visible", p.m_legit_sync.direct_visible);
         read_field(l, "radar", p.m_legit_sync.radar);
         read_field(l, "sound", p.m_legit_sync.sound);
-        // Backward compatibility for configs written while Spectator Sync lived
-        // inside Legit Sync.
         if (!j.contains("spectator_sync") && l.contains("spectator_sync"))
             l.at("spectator_sync").get_to(p.spectator_sync);
         read_field(l, "radar_hold", p.m_legit_sync.radar_hold);
@@ -1199,8 +1195,6 @@ static void from_json(const json& j, visual_profile::bomb& b)
     read_field(j, "safe_zone_band_step", b.safe_zone_band_step);
     read_field(j, "safe_zone_draw_radius", b.safe_zone_draw_radius);
     b.safe_zone_draw_radius = std::clamp(b.safe_zone_draw_radius, 200.0f, 2500.0f);
-    // Migrate the former default that filled the floor with four widely spaced
-    // 14-HP contours. Explicit custom combinations remain untouched.
     if (b.safe_zone_bands == 4 && std::abs(b.safe_zone_band_step - 14.0f) < 0.01f)
     {
         b.safe_zone_bands = 1;
@@ -1860,10 +1854,10 @@ static json buy_presets_json(const general_profile::walk_bot& w)
         for (int i = 0; i < std::clamp(preset.count, 0, general_profile::walk_bot::k_buy_items); ++i)
             if (const auto& item = preset.items[static_cast<std::size_t>(i)]; true)
                 items.push_back({{"enabled", item.enabled},
-                                 {"code", std::string{item.code.data()}},
                                  {"side", item.side},
                                  {"money_rule", item.money_rule},
-                                 {"money", item.money}});
+                                 {"money", item.money},
+                                 {"weapon", item.weapon}});
         presets.push_back({{"custom", preset.custom}, {"random_one", preset.random_one}, {"items", items}});
     }
     return presets;
@@ -1883,7 +1877,6 @@ static void read_buy_presets(const json& j, general_profile::walk_bot& w)
         const auto items = source.find("items");
         if (items == source.end() || !items->is_array())
             continue;
-        // Only items with a buy code are kept; empty slots are skipped.
         preset.count = 0;
         preset.items.fill({});
         for (const auto& entry : *items)
@@ -1892,9 +1885,14 @@ static void read_buy_presets(const json& j, general_profile::walk_bot& w)
                 break;
             std::string code;
             read_field(entry, "code", code);
-            if (code.empty())
+            int weapon{};
+            read_field(entry, "weapon", weapon);
+            if (weapon < 0 || weapon >= general_profile::walk_bot::k_buy_weapon_count)
+                weapon = 0;
+            if (code.empty() && weapon == 0)
                 continue;
             auto& item = preset.items[static_cast<std::size_t>(preset.count++)];
+            item.weapon = weapon;
             read_field(entry, "enabled", item.enabled);
             std::memcpy(item.code.data(), code.data(), std::min(code.size(), item.code.size() - 1));
             read_field(entry, "side", item.side);
@@ -1946,7 +1944,6 @@ static void from_json(const json& j, general_profile::walk_bot& w)
         read_field(j, "route", w.mode);
     else if (int old_mode{}; j.contains("mode"))
     {
-        // Older settings: 0 random, 1 hunt, 2 recorded (hunt is a flag now).
         read_field(j, "mode", old_mode);
         w.hunt = old_mode == 1;
         w.mode = old_mode == 2 ? general_profile::walk_bot::recorded : general_profile::walk_bot::random_points;
@@ -2105,8 +2102,6 @@ static void from_json(const json& j, general_profile& m)
     read_field(j, "m_walk_bot", m.m_walk_bot);
     read_field(j, "language", m.language);
     m.language = std::clamp(m.language, 0, general_profile::k_language_count - 1);
-    // The config is the only persistent home for the language, so applying it
-    // here keeps lang and settings from drifting apart on load.
     read_field(j, "menu_scale", m.menu_scale);
     m.menu_scale = std::isfinite(m.menu_scale) ? std::clamp(m.menu_scale, 0.50f, 1.50f) : 1.0f;
     if (j.contains("palette"))
@@ -2168,8 +2163,6 @@ combat_profile::resolved_config combat_profile::get(std::uint32_t weapon_type) c
     cfg.aimbot.rcs = ov.use_global ? gl.aimbot_rcs : ov.aimbot_rcs;
     cfg.aimbot.fov_config = ov.use_global ? gl.aimbot_fov_config : ov.aimbot_fov_config;
     cfg.aimbot.predictive = cfg.aimbot.prediction.enabled;
-    // The legacy toggle is migration input only. Runtime ownership belongs to the
-    // standalone RCS profile so it can work independently from Aimbot activation.
     cfg.aimbot.recoil_sync = cfg.aimbot.rcs.enabled;
 
     cfg.triggerbot.enabled = gl.triggerbot_enabled;
@@ -2249,7 +2242,6 @@ void decode_config_json(const json& j, runtime_snapshot& into)
     read_field(j, "esp", visual);
     read_field(j, "misc", general);
 
-    // Auto stop used to be a per-weapon trigger option; older files carry it only there.
     if (!j.contains("misc") || !j.at("misc").contains("m_auto_stop"))
     {
         general.m_auto_stop.enabled =
@@ -2260,8 +2252,6 @@ void decode_config_json(const json& j, runtime_snapshot& into)
 
 void apply_config_json(const json& j)
 {
-    // Decode into copies and commit only a fully decoded document, so a malformed file never leaves the settings
-    // half-applied.
     runtime_snapshot decoded{combat_settings, visual_settings, general_settings};
     decode_config_json(j, decoded);
     combat_settings = std::move(decoded.combat);
@@ -2335,7 +2325,6 @@ bool configuration_store::read_cache()
     std::error_code error{};
     if (path.empty() || !std::filesystem::exists(std::filesystem::u8path(path), error))
         return false;
-    // The live configuration may still be in the format before named configs carried a header.
     const auto document = file::read(std::filesystem::u8path(path), true);
     if (!document)
     {
@@ -2355,4 +2344,4 @@ bool configuration_store::read_cache()
     }
 }
 
-} // namespace config
+}

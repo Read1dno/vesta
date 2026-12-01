@@ -23,6 +23,7 @@
 #include <features/misc/misc.hpp>
 #include <features/misc/auto_stop.hpp>
 #include <features/misc/walk_bot.hpp>
+#include <features/misc/match_flow.hpp>
 #include <features/visuals/visuals.hpp>
 #include <features/visuals/event_log.hpp>
 #include <features/chams/preview.hpp>
@@ -175,7 +176,7 @@ private:
     foundation::object_watch<config::general_profile> m_general{config::general_settings};
 };
 
-} // namespace
+}
 
 bool overlay_t::gpu_effects_enabled() const noexcept
 {
@@ -247,10 +248,6 @@ bool overlay_t::launch(foundation::shutdown_action quiesce)
 
     const DWORD extended_style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
                                  (k_use_composition_backend ? WS_EX_NOREDIRECTIONBITMAP : 0);
-    // This HWND has no DirectComposition target/root while CS2 is backgrounded.
-    // WS_EX_NOREDIRECTIONBITMAP and its 1x1 size keep it out of presentation.
-    // The window is created in the SYSTEM_TOOLS band when Windows allows it for an ordinary process, so the
-    // overlay stays above a game that does not go through the desktop band; otherwise a topmost window is used.
     const auto created = ui::overlay_band::create_window(extended_style, k_class_name, k_class_name, WS_POPUP, screen_x,
                                                          screen_y, 1, 1, ::GetModuleHandleW(nullptr));
     m_hwnd = created.window;
@@ -273,8 +270,6 @@ bool overlay_t::launch(foundation::shutdown_action quiesce)
     if (m_window_tracking_active)
     {
         m_window_tracker.bind_overlay(m_hwnd, m_window_in_band);
-        // Poll once after binding. Readiness may already be true; attachment still
-        // happens only from synchronize_window_bounds() after graphics preparation.
         window_tracker::update initial_update{};
         static_cast<void>(m_window_tracker.poll(initial_update));
     }
@@ -335,7 +330,6 @@ bool overlay_t::register_overlay_class()
     return m_atom != 0;
 }
 
-// Drains the thread's message queue; false once the overlay is shutting down (WM_QUIT included).
 bool overlay_t::pump_messages()
 {
     MSG msg{};
@@ -354,9 +348,6 @@ bool overlay_t::pump_messages()
     return !m_shutdown_requested.load(std::memory_order_acquire);
 }
 
-// Waits for `signal` (the swap chain's frame-latency object, or the frame-rate timer) while dispatching messages.
-// The frame-latency wait gives up after 50 ms and marks the waitable unreliable. False when the frame must be skipped:
-// shutdown, or a window transition that detached or hid the presentation during the wait.
 bool overlay_t::wait_for_signal(HANDLE signal, std::uint64_t observed_transition)
 {
     if (!signal)
@@ -401,9 +392,6 @@ bool overlay_t::wait_for_signal(HANDLE signal, std::uint64_t observed_transition
         }
         if (wait_result == WAIT_TIMEOUT && frame_latency_signal)
         {
-            // One late signal (a loading hitch, a busy GPU) only lets this frame go ahead. Only a signal that stays
-            // silent for several frames in a row switches to timer pacing, and that is probed again later
-            // (enter_latency_fallback).
             if (++m_latency_timeouts >= k_latency_timeouts_for_fallback)
                 enter_latency_fallback(diagnostics::event::presentation_frame_latency_stalled);
             return reconcile_transition();
@@ -412,7 +400,6 @@ bool overlay_t::wait_for_signal(HANDLE signal, std::uint64_t observed_transition
     }
 }
 
-// The exit key: releases everything Vesta may be holding in the game and asks the overlay to stop.
 void overlay_t::release_input_for_exit()
 {
     ::ClipCursor(nullptr);
@@ -429,7 +416,6 @@ void overlay_t::release_input_for_exit()
     request_shutdown();
 }
 
-// Window, menu and capture state for the coming frame, and how many player poses presentation needs.
 void overlay_t::update_frame_state()
 {
     ui::bound_menu().poll_hotkey();
@@ -448,8 +434,6 @@ void overlay_t::update_frame_state()
     apply_resource_priority();
 }
 
-// Carries out a file chosen in the config/Lua dialog (which runs on its own thread). Failures are logged by the
-// storage and the script runtime.
 void overlay_t::apply_pending_file_request()
 {
     if (!m_cfg_ready.exchange(false))
@@ -478,8 +462,6 @@ void overlay_t::apply_pending_file_request()
     }
 }
 
-// Switches to timer pacing at the monitor rate while the swap chain's latency signal is silent; pace_frame() probes the
-// signal every two seconds and returns to it. Journaled once per session.
 void overlay_t::enter_latency_fallback(const diagnostics::event reason)
 {
     if (m_frame_latency_unreliable)
@@ -494,13 +476,9 @@ void overlay_t::enter_latency_fallback(const diagnostics::event reason)
     }
 }
 
-// Holds the frame back for the swap chain's latency signal and the frame-rate cap (the user's limit, or the monitor
-// rate when the latency signal is unreliable). False when the frame must be skipped.
 bool overlay_t::pace_frame(foundation::frame_schedule& clock, HANDLE timer)
 {
     const auto& general = config::general_settings;
-    // While timer pacing, the latency signal is checked every two seconds; once it is signalled the frames follow the
-    // compositor again.
     if (m_frame_latency_unreliable && m_frame_latency_waitable &&
         std::chrono::steady_clock::now() >= m_latency_probe_at)
     {
@@ -509,7 +487,7 @@ bool overlay_t::pace_frame(foundation::frame_schedule& clock, HANDLE timer)
         {
             m_frame_latency_unreliable = false;
             m_latency_timeouts = 0;
-            return true; // the signal just consumed paces this frame
+            return true;
         }
     }
     const auto rate = general.limit_fps && general.fps_limit > 0
@@ -525,7 +503,7 @@ bool overlay_t::pace_frame(foundation::frame_schedule& clock, HANDLE timer)
     {
         const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(clock.deadline() - now).count();
         LARGE_INTEGER due{};
-        due.QuadPart = -std::max<LONGLONG>(1, (remaining + 99) / 100); // relative, in 100 ns units
+        due.QuadPart = -std::max<LONGLONG>(1, (remaining + 99) / 100);
         if (timer && ::SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
         {
             if (!wait_for_signal(timer, m_window_tracker.transition_revision()))
@@ -540,7 +518,6 @@ bool overlay_t::pace_frame(foundation::frame_schedule& clock, HANDLE timer)
     return true;
 }
 
-// The game-world layer of a frame: chams, ESP and the other in-world visuals, from one presentation pose.
 void overlay_t::draw_world(render::draw::draw_list& draw_list)
 {
     const auto pose_frame = game::render_poses().acquire_for_presentation();
@@ -550,7 +527,6 @@ void overlay_t::draw_world(render::draw::draw_list& draw_list)
     else if (pose_frame)
         game::camera().begin_presentation_frame(pose_frame->camera, m_render_width, m_render_height);
 
-    // Performance zones are compile-time no-ops in production Release.
     if (m_use_gpu && config::general_settings.use_gpu)
     {
         VESTA_PERF_SCOPE(chams);
@@ -577,8 +553,6 @@ void overlay_t::draw_world(render::draw::draw_list& draw_list)
     }
 }
 
-// Records the whole ImGui frame: world visuals (hidden while spectated, when the user asked for it), scripts, HUD
-// panels and the menu.
 void overlay_t::build_frame()
 {
     constexpr float clear[4]{0.0f, 0.0f, 0.0f, 0.0f};
@@ -599,7 +573,6 @@ void overlay_t::build_frame()
         draw_world(draw_list);
 
     scripting::runtime().render(draw_list, m_render_width, m_render_height);
-    // Outlined ESP text queued by the features above goes out as one block.
     render::esp_text::bind(m_context);
     render::esp_text::flush(draw_list.m_im_draw_list);
 
@@ -621,7 +594,6 @@ void overlay_t::build_frame()
         VESTA_PERF_SCOPE(menu);
         ui::bound_menu().draw();
     }
-    // The window procedure answers WM_SETCURSOR with the menu's cursor; nudge it when that cursor changes.
     const auto menu_cursor = static_cast<int>(ImGui::GetMouseCursor());
     const auto previous_menu_cursor = overlay_t::s_menu_cursor.exchange(menu_cursor, std::memory_order_acq_rel);
     if (menu_cursor != previous_menu_cursor && overlay_t::s_menu_hit_testing.load(std::memory_order_acquire))
@@ -643,11 +615,6 @@ void overlay_t::submit_frame()
     }
 }
 
-// Presents without blocking the render thread for long. While the queue is full (WAS_STILL_DRAWING) the finished image
-// is offered again for up to one refresh period, and only then dropped: dropping at once and rendering a new frame
-// queued more GPU work behind a GPU that was already behind, and under a busy game (the uncapped menu scene in
-// windowed mode) the overlay then lost nearly every frame. A refused tearing flag is turned off once. A failed
-// Present either schedules a surface rebuild or ends the overlay.
 overlay_t::present_outcome overlay_t::present_frame(ui::present_recovery& recovery)
 {
     const auto present_started = std::chrono::steady_clock::now();
@@ -710,8 +677,6 @@ overlay_t::present_outcome overlay_t::present_frame(ui::present_recovery& recove
     return present_outcome::recovering;
 }
 
-// Journals a two-second window in which the overlay showed fewer than 20 frames a second while frames were being
-// dropped (at most every 30 s): code = presented frames << 16 | dropped frames.
 void overlay_t::note_present_outcome(const bool dropped)
 {
     const auto now = std::chrono::steady_clock::now();
@@ -731,7 +696,6 @@ void overlay_t::note_present_outcome(const bool dropped)
     m_present_window_start = now;
 }
 
-// The render thread's loop; false when presentation failed beyond recovery.
 bool overlay_t::run()
 {
     m_render_thread_id.store(::GetCurrentThreadId(), std::memory_order_release);
@@ -788,8 +752,6 @@ bool overlay_t::run()
                 m_config_dirty = true;
                 m_config_changed_at = now;
             }
-            // The live configuration follows every change: written a moment after the last edit, or as soon as the
-            // menu closes.
             if (m_config_dirty &&
                 (now - m_config_changed_at >= std::chrono::milliseconds(1500) || !render::menu_open()))
             {
@@ -798,13 +760,10 @@ bool overlay_t::run()
             }
         }
         submit_frame();
-        // Keep CPU/GPU command construction separate from message dispatch and
-        // Present retry waits in the telemetry.
         render_profile.reset();
 
         if (!pump_messages())
             break;
-        // A window transition during the frame may have replaced or hidden the surface it was drawn for.
         if (m_window_tracker.transition_revision() != render_transition)
         {
             synchronize_window_bounds();
@@ -835,8 +794,6 @@ void overlay_t::shutdown() noexcept
         return;
 
     write_overlay_lifecycle_event(diagnostics::event::shutdown_begin);
-    // Render work has stopped and the launch scope quiesced game/Lua workers.
-    // Futures retaining process/archive data must finish before those owners die.
     features::visuals::bomb().shutdown_background();
     features::chams::g_renderer.drain_background();
 
@@ -858,8 +815,6 @@ void overlay_t::shutdown() noexcept
     m_window_tracking_active = false;
     write_overlay_lifecycle_event(diagnostics::event::window_hidden_hooks_removed);
 
-    // Retire every command that can still reference a composition back buffer
-    // before removing that buffer from the visual tree.
     if (m_context)
     {
         m_context->OMSetRenderTargets(0, nullptr, nullptr);
@@ -953,8 +908,6 @@ void overlay_t::apply_capture_policy()
         return;
     }
 
-    // WDA_EXCLUDEFROMCAPTURE keeps the layered overlay fully visible locally while
-    // presenting it as transparent to supported desktop/window capture paths.
     const auto affinity = enabled ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
     ::SetWindowDisplayAffinity(m_hwnd, affinity);
     m_obs_bypass_observed = enabled;
@@ -963,7 +916,6 @@ void overlay_t::apply_capture_policy()
 
 namespace
 {
-// The game's CPU priority class as a rank; normal while no game is attached or the class cannot be read.
 [[nodiscard]] ui::cpu_class_rank game_priority_rank()
 {
     const auto process_id = game::bound_memory().process.process_id();
@@ -1002,10 +954,8 @@ namespace
             return NORMAL_PRIORITY_CLASS;
     }
 }
-} // namespace
+}
 
-// Misc > Engine CPU and GPU priorities. Runs on the render thread, so the render-thread boost lands on the right
-// thread. The game's class is re-read every two seconds, since it can be changed in Task Manager while both run.
 void overlay_t::apply_resource_priority()
 {
     const auto& general = config::general_settings;
@@ -1024,7 +974,6 @@ void overlay_t::apply_resource_priority()
     {
         const auto plan = ui::plan_cpu_priority(ui::to_resource_priority(general.cpu_priority), game_rank);
         ::SetPriorityClass(::GetCurrentProcess(), windows_priority_class(plan.priority_class));
-        // ControlMask 0 hands the decision back to Windows; EXECUTION_SPEED with StateMask 0 opts out of EcoQoS.
         PROCESS_POWER_THROTTLING_STATE throttling{
             PROCESS_POWER_THROTTLING_CURRENT_VERSION,
             plan.disable_power_throttling ? static_cast<ULONG>(PROCESS_POWER_THROTTLING_EXECUTION_SPEED) : 0ul, 0ul};
@@ -1113,8 +1062,6 @@ void overlay_t::synchronize_window_bounds()
             }
             else
             {
-                // No HWND-bound swap chain exists while detached; the dimensions
-                // become the creation parameters for attach_presentation().
                 m_render_width = width;
                 m_render_height = height;
             }
@@ -1166,6 +1113,14 @@ void overlay_t::synchronize_content_visibility()
 
 void overlay_t::route_overlay_input()
 {
+    auto& io = ImGui::GetIO();
+    io.AddFocusEvent(m_menu_input_allowed);
+    if (!m_menu_input_allowed)
+    {
+        m_overlay_key_states.fill(false);
+        return;
+    }
+
     if (m_input_router_active && m_input_router.capture_ready())
     {
         const auto origin = m_window_tracking_active ? m_window_tracker.client() : RECT{};
@@ -1187,7 +1142,6 @@ void overlay_t::route_overlay_input()
         return;
     }
 
-    auto& io = ImGui::GetIO();
     io.MouseDrawCursor = false;
     if (!render::menu_open())
     {
@@ -1276,38 +1230,29 @@ void overlay_t::synchronize_menu_focus()
         ::GetWindowThreadProcessId(foreground_root, &foreground_process);
     const bool target_is_active = target_process != 0 && target_process == foreground_process;
     const bool capture = interactive && target_is_active && !overlay_t::s_modal_active.load(std::memory_order_relaxed);
-    const bool interaction_started = interactive && !m_menu_interactive;
-    m_menu_interactive = interactive;
-    const bool escape_is_down = (::GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
-    const bool physical_escape_pressed = escape_is_down && !m_escape_was_down;
-    m_escape_was_down = escape_is_down;
-
-    const auto tap_escape = []()
+    m_menu_input_allowed = capture;
+    const bool esc_down = (::GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
+    const bool edge = m_input_router.take_manual_escape();
+    const bool manual = edge || esc_down || m_escape_was_down;
+    m_escape_was_down = esc_down;
+    CURSORINFO cursor{sizeof(CURSORINFO)};
+    const bool known = ::GetCursorInfo(&cursor) != FALSE;
+    RECT bounds{}, clip{};
+    const bool clipped = target && ::GetClientRect(target, &bounds) && ::GetClipCursor(&clip) &&
+        bounds.right > bounds.left && bounds.bottom > bounds.top &&
+        (clip.right - clip.left < (bounds.right - bounds.left) / 2 ||
+         clip.bottom - clip.top < (bounds.bottom - bounds.top) / 2);
+    const bool captured = features::misc::ui_session::captured_cursor(known, (cursor.flags & CURSOR_SHOWING) != 0, clipped);
+    const auto now = std::chrono::steady_clock::now();
+    const auto transition = m_pause_lease.update(interactive, known && target_is_active && !s_modal_active.load(),
+        manual, captured, features::misc::match_flow().observed_screen(), now);
+    using command = features::misc::ui_session::pause_lease::command;
+    if (transition != command::none)
     {
-        static_cast<void>(platform::windows::bound_input().key(VK_ESCAPE, false));
-        const std::array escape_tap{
-            platform::windows::input_gateway::key_transition{VK_ESCAPE, true},
-            platform::windows::input_gateway::key_transition{VK_ESCAPE, false},
-        };
-        const auto sent = platform::windows::bound_input().keys(escape_tap);
-        static_cast<void>(platform::windows::bound_input().key(VK_ESCAPE, false));
-        return sent;
-    };
-    CURSORINFO cursor{};
-    cursor.cbSize = sizeof(cursor);
-    const bool game_cursor_visible = ::GetCursorInfo(&cursor) && (cursor.flags & CURSOR_SHOWING) != 0;
-    if (interaction_started && target_is_active && !game_cursor_visible)
-    {
-        m_game_menu_opened_by_overlay = tap_escape();
-    }
-    if (menu_open && m_game_menu_opened_by_overlay && physical_escape_pressed)
-    {
-        m_game_menu_opened_by_overlay = false;
-    }
-    if (!menu_open && m_game_menu_opened_by_overlay && target_is_active)
-    {
-        static_cast<void>(tap_escape());
-        m_game_menu_opened_by_overlay = false;
+        const std::array tap{platform::windows::input_gateway::key_transition{VK_ESCAPE, true},
+                             platform::windows::input_gateway::key_transition{VK_ESCAPE, false}};
+        if (platform::windows::bound_input().keys(tap) && transition == command::request_open)
+            m_pause_lease.sent_open(now);
     }
 
     set_menu_hit_testing(false);
@@ -1401,7 +1346,6 @@ void overlay_t::stop_config_dialog() noexcept
 
 namespace
 {
-// Shows the modern folder picker on the calling (dialog) thread. Empty when cancelled.
 [[nodiscard]] std::optional<std::wstring> pick_folder(const HWND owner, const wchar_t* title)
 {
     const auto initialized = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -1427,7 +1371,7 @@ namespace
     ::CoTaskMemFree(chosen);
     return result;
 }
-} // namespace
+}
 
 void overlay_t::request_file(const file_request kind)
 {
@@ -1552,7 +1496,6 @@ bool overlay_t::open_composition_swap_chain()
         return false;
     }
 
-    // A slow signal changes pacing, not the swapchain model.
     const bool waitable = true;
     auto description =
         ui::composition_description(m_render_width, m_render_height, m_allow_tearing && waitable, waitable);
@@ -1645,8 +1588,6 @@ bool overlay_t::attach_presentation()
     }
     if (!m_composition_active)
     {
-        // The HWND-bound swap chain is itself the presentation attachment. It is
-        // created only after readiness and destroyed on every detach.
         const auto style = ::GetWindowLongPtrW(m_hwnd, GWL_EXSTYLE);
         ::SetWindowLongPtrW(m_hwnd, GWL_EXSTYLE, style & ~static_cast<LONG_PTR>(WS_EX_NOREDIRECTIONBITMAP));
         m_window_tracker.place_overlay();
@@ -1895,8 +1836,6 @@ bool overlay_t::initialize_graphics()
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags = 0;
     io.IniFilename = nullptr;
-    // ESP text rebuilds its outline from the neighbouring atlas texels (render/text/esp_text): two texels of
-    // padding keep a neighbouring glyph from leaking into the ring.
     io.Fonts->TexGlyphPadding = 2;
 
     if (!ImGui_ImplWin32_Init(m_hwnd))
@@ -2359,4 +2298,4 @@ LRESULT CALLBACK overlay_t::window_callback(HWND hwnd, UINT msg, WPARAM wp, LPAR
     }
     return ::DefWindowProcW(hwnd, msg, wp, lp);
 }
-} // namespace ui
+}

@@ -13,8 +13,6 @@
 
 namespace config
 {
-// One file in the config folder. A file that fails validation is still listed, with its problem, so it can be
-// deleted; it can never be loaded.
 struct library_entry
 {
     std::filesystem::path path{};
@@ -24,8 +22,6 @@ struct library_entry
     bool legacy{};
 };
 
-// The named configs: every *.cfg in the folder the user chose. The folder path is the only thing stored (see
-// platform/windows/user_settings.hpp); names and times are read from the files. Render thread only.
 class config_library
 {
 public:
@@ -47,30 +43,26 @@ public:
     [[nodiscard]] const std::optional<std::filesystem::path>& folder();
     outcome set_folder(const std::filesystem::path& folder);
 
-    // Rescans the folder at most twice a second unless forced; unchanged files are not read again.
     void refresh(bool force = false);
+    [[nodiscard]] bool folder_available() const noexcept { return m_folder_available; }
     [[nodiscard]] const std::vector<library_entry>& entries() const noexcept { return m_entries; }
 
     outcome load(const library_entry& entry);
     outcome save_current_as(std::string_view name);
-    outcome overwrite(const library_entry& entry);
-    outcome rename(const library_entry& entry, std::string_view name);
-    outcome duplicate(const library_entry& entry);
+    outcome overwrite(library_entry entry);
+    outcome rename(library_entry entry, std::string_view name);
+    outcome duplicate(library_entry entry);
     outcome remove(const library_entry& entry);
     outcome import_file(const std::filesystem::path& source);
 
-    // The config last loaded or saved in this session, if it is still in the folder.
     [[nodiscard]] bool is_active(const library_entry& entry) const;
-    // Why the last load or import was refused.
     [[nodiscard]] file::problem last_problem() const noexcept { return m_last_problem; }
 
-    // The result the menu shows for a few seconds after an operation, including the ones the overlay carries out
-    // after a file dialog.
     struct notice
     {
         outcome result{outcome::done};
         file::problem problem{};
-        const char* success{""}; // English key shown when the operation succeeded
+        const char* success{""};
         std::chrono::steady_clock::time_point at{};
     };
     void note(const outcome result, const char* success = "")
@@ -92,7 +84,9 @@ private:
     [[nodiscard]] std::string unique_name(std::string_view base) const;
     outcome write(const std::filesystem::path& path, std::string_view name, const nlohmann::json& settings);
 
+    [[nodiscard]] outcome ready_for_write();
     bool m_folder_read{};
+    bool m_folder_available{};
     std::optional<std::filesystem::path> m_folder{};
     std::vector<library_entry> m_entries{};
     std::unordered_map<std::wstring, cached_file> m_cache{};
@@ -103,4 +97,4 @@ private:
 };
 
 [[nodiscard]] config_library& library();
-} // namespace config
+}

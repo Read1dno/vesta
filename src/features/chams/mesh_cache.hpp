@@ -16,7 +16,6 @@ class mesh_cache
 public:
     [[nodiscard]] const skinned_mesh& get_or_build(assets::vpk_archive& vpk, const std::string& model_path);
 
-    // No producers may call get_or_build while shutdown drains these tasks.
     void drain_background() noexcept;
 
 private:
@@ -30,4 +29,4 @@ private:
 
 inline mesh_cache g_mesh_cache{};
 
-} // namespace features::chams
+}

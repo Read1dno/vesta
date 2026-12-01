@@ -6,8 +6,6 @@
 
 namespace game
 {
-// The level the game has loaded ("de_mirage"), empty when it is in none. The game-state worker is the only writer;
-// any thread may read.
 class level_state
 {
 public:
@@ -29,4 +27,4 @@ private:
     static level_state value{};
     return value;
 }
-} // namespace game
+}

@@ -89,7 +89,6 @@ pass_through_world(const simulation::collision_world::segment_build_result& coll
         if (!std::isfinite(state.damage) || state.damage < 1.0f)
             return std::nullopt;
     }
-    // World tracing does not include the independently clipped player contact.
     if (traveled < target_distance)
         state.damage *= std::pow(range_modifier, (target_distance - traveled) / 500.0f);
     if (!std::isfinite(state.damage) || state.damage < 1.0f)
@@ -97,4 +96,4 @@ pass_through_world(const simulation::collision_world::segment_build_result& coll
     return state;
 }
 
-} // namespace simulation::detail
+}

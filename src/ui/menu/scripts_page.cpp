@@ -19,9 +19,8 @@ namespace ui::menu::detail
 namespace
 {
 constexpr float k_tile_height = 56.0f;
-constexpr float k_tile_gap = 8.0f;
+constexpr float k_tile_gap = 2.0f;
 
-// What the Lua page keeps between frames: the open settings panel and the last result.
 struct page_state
 {
     std::string expanded{};
@@ -47,7 +46,6 @@ page_state g_page;
     return k_text_muted;
 }
 
-// Lua names a chunk by its full path; the tile shows the file name only ("main.lua:12: ...").
 [[nodiscard]] std::string short_error(const std::string& error)
 {
     const auto location = error.find(".lua:");
@@ -57,7 +55,6 @@ page_state g_page;
     return separator == std::string::npos ? error : error.substr(separator + 1);
 }
 
-// One script-declared control row; a changed value goes straight back to the script.
 void draw_script_control(const scripting::script_info& script, const scripting::ui_control& control)
 {
     switch (control.kind)
@@ -111,8 +108,11 @@ void draw_script_control(const scripting::script_info& script, const scripting::
             if (const auto* value = std::get_if<std::string>(&control.value))
                 std::memcpy(buffer.data(), value->data(), std::min(value->size(), buffer.size() - 1));
             const auto before = std::string(buffer.data());
-            text_input_row(control.label.c_str(), buffer.data(), buffer.size());
-            if (before != buffer.data())
+            begin_row(control.label.c_str(), 190.0f);
+            hint_input("##value", "", buffer.data(), buffer.size(), 190.0f);
+            const bool edited = ImGui::IsItemEdited();
+            end_row();
+            if (edited && before != buffer.data())
                 scripting::runtime().set_control(script.id, control.id, std::string(buffer.data()));
             break;
         }
@@ -136,32 +136,43 @@ void draw_script_control(const scripting::script_info& script, const scripting::
             break;
         }
         case scripting::control_kind::separator:
-            begin_row(control.label.c_str(), 116.0f);
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Text, k_text_muted);
             ImGui::SeparatorText(control.label.c_str());
-            end_row();
+            ImGui::PopStyleColor();
             break;
     }
 }
 
-[[nodiscard]] int detail_rows(const scripting::script_info& script, const std::vector<scripting::ui_control>& controls)
+void script_details(const scripting::script_info& script, const std::vector<scripting::ui_control>& controls)
 {
-    return 3 + (script.error.empty() ? 0 : 1) + static_cast<int>(controls.size());
-}
-
-// The settings under an opened tile: load options, runtime cost, last error and the script's own controls.
-void script_details(const scripting::script_info& script, const std::vector<scripting::ui_control>& controls,
-                    const float width)
-{
-    const auto rows = detail_rows(script, controls);
-    const auto height = static_cast<float>(rows) * k_row_height + 12.0f;
-    const auto min = ImGui::GetCursorScreenPos();
+    ImGui::PushID("##details");
+    ImGui::Indent(18.0f);
+    const auto* title = render::localization::tr("Script settings");
+    const auto* runtime_label = render::localization::tr("Runtime");
+    char runtime[64]{};
+    std::snprintf(runtime, sizeof(runtime), "%.2f ms  /  %.1f MiB", script.last_callback_ms,
+                  static_cast<double>(script.memory_bytes) / (1024.0 * 1024.0));
+    const auto metrics = std::string(runtime_label) + "  ·  " + runtime;
+    const auto band = ImGui::GetCursorScreenPos();
+    const auto width = ImGui::GetContentRegionAvail().x;
+    constexpr float band_height = 30.0f;
     auto* draw = ImGui::GetWindowDrawList();
-    draw->AddRectFilled({min.x + 10.0f, min.y - 4.0f}, {min.x + width, min.y + height}, packed(k_bg_panel), 10.0f);
-    ImGui::SetCursorScreenPos({min.x + 22.0f, min.y + 4.0f});
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
-    ImGui::BeginChild("##details", {width - 34.0f, height - 8.0f}, false,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
-                          ImGuiWindowFlags_NoBackground);
+    draw->AddRectFilled(band, band + ImVec2{width, band_height}, packed(k_bg_base), 6.0f);
+    const auto text_y = band.y + (band_height - ImGui::GetTextLineHeight()) * 0.5f;
+    draw->AddText({band.x + 10.0f, text_y}, packed(k_text_main), title);
+    const auto metrics_width = ImGui::CalcTextSize(metrics.c_str()).x;
+    if (ImGui::CalcTextSize(title).x + metrics_width + 32.0f < width)
+    {
+        draw->AddText({band.x + width - metrics_width - 10.0f, text_y}, packed(k_text_muted), metrics.c_str());
+        ImGui::Dummy({width, std::max(band_height, k_row_height - ImGui::GetStyle().ItemSpacing.y)});
+    }
+    else
+    {
+        ImGui::Dummy({width, band_height});
+        ImGui::TextColored(k_text_muted, "%s", metrics.c_str());
+    }
+
     auto autoload = script.autoload;
     toggle_row("Autoload", autoload);
     if (autoload != script.autoload)
@@ -170,10 +181,6 @@ void script_details(const scripting::script_info& script, const std::vector<scri
     toggle_row("Hot Reload", hot_reload);
     if (hot_reload != script.hot_reload)
         scripting::runtime().set_hot_reload(script.id, hot_reload);
-    begin_row("Runtime", 150.0f);
-    ImGui::TextColored(k_text_muted, "%.2f ms / %.1f MiB", script.last_callback_ms,
-                       static_cast<double>(script.memory_bytes) / (1024.0 * 1024.0));
-    end_row();
     if (!script.error.empty())
     {
         begin_row("Last Error", 116.0f);
@@ -186,12 +193,10 @@ void script_details(const scripting::script_info& script, const std::vector<scri
         draw_script_control(script, control);
         ImGui::PopID();
     }
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
-    ImGui::SetCursorScreenPos({min.x, min.y + height + k_tile_gap});
+    ImGui::Unindent(18.0f);
+    ImGui::PopID();
 }
 
-// One script. Returns true when the list changed and must not be drawn further this frame.
 bool script_tile(const scripting::script_info& script, const float width)
 {
     auto& runtime = scripting::runtime();
@@ -203,34 +208,33 @@ bool script_tile(const scripting::script_info& script, const float width)
     const auto hover_t = animate_state(g_hover_animations, ImGui::GetID("##tile"), hovered, 0.15f);
     tile_background(draw, min, max, hover_t, script.enabled);
 
-    const auto expanded = g_page.expanded == script.id;
-    const auto controls = runtime.controls(script.id);
+    auto expanded = g_page.expanded == script.id;
     bool changed = false;
 
-    // From the right edge: the menu of actions, the on/off switch, and the web radar's link button.
     constexpr float button = 30.0f;
     float x = max.x - 12.0f - button;
     ImGui::SetCursorScreenPos({x, min.y + (k_tile_height - button) * 0.5f});
-    const std::array<menu_action, 3> actions{
-        {{expanded ? "Hide settings" : "Settings"}, {"Reload"}, {"Delete", tone::danger, true}}};
+    static constexpr std::array<menu_action, 2> actions{{{"Reload"}, {"Delete", tone::danger, true}}};
     switch (action_menu("##menu", actions))
     {
         case 0:
-            g_page.expanded = expanded ? std::string{} : script.id;
+            runtime.reload(script.id);
+            g_page.result.raise(script.id, "Reload requested", false);
             break;
         case 1:
-            runtime.reload(script.id);
-            g_page.result.raise(script.id, "Reloaded", false);
-            break;
-        case 2:
             if (runtime.remove(script.id))
+            {
+                if (expanded)
+                    g_page.expanded.clear();
                 changed = true;
+            }
             else
                 g_page.result.raise(script.id, "Delete failed", true);
             break;
         default:
             break;
     }
+
     if (!changed)
     {
         x -= 10.0f + 46.0f;
@@ -242,6 +246,21 @@ bool script_tile(const scripting::script_info& script, const float width)
         if (running != script.enabled)
             runtime.set_enabled(script.id, running);
 
+        constexpr float settings_width = 104.0f;
+        x -= 8.0f + settings_width;
+        ImGui::SetCursorScreenPos({x, min.y + (k_tile_height - button) * 0.5f});
+        if (pill_button("##script_settings", expanded ? "Hide settings" : "Settings", settings_width,
+                        tone::normal))
+        {
+            expanded = !expanded;
+            g_page.expanded = expanded ? script.id : std::string{};
+        }
+    }
+
+    const bool controls_visible = !changed && (expanded || (script.trusted && script.enabled));
+    const auto controls = controls_visible ? runtime.controls(script.id) : std::vector<scripting::ui_control>{};
+    if (!changed)
+    {
         if (script.trusted && script.enabled)
             for (const auto& control : controls)
                 if (control.id == "copy" && control.kind == scripting::control_kind::button)
@@ -258,7 +277,6 @@ bool script_tile(const scripting::script_info& script, const float width)
                 }
     }
 
-    // Name with its access badge, then the state or the last result.
     const auto text_x = min.x + 18.0f;
     const auto text_right = x - 10.0f;
     const auto* title_font = render::fonts().menu_semibold_13;
@@ -296,7 +314,7 @@ bool script_tile(const scripting::script_info& script, const float width)
 
     ImGui::SetCursorScreenPos({min.x, max.y + k_tile_gap});
     if (expanded && !changed)
-        script_details(script, controls, width);
+        script_details(script, controls);
     return changed;
 }
 
@@ -316,12 +334,12 @@ void header_actions()
     if (small_button("##open_folder", glyph::folder, k_header_labels[1]))
         static_cast<void>(platform::windows::open_folder(scripting::runtime().scripts_path()));
 }
-} // namespace
+}
 
 void draw_script_library()
 {
-    wide_card(
-        "script_library", "LUA SCRIPTS",
+    library_workspace(
+        "script_library", "Lua API", "Manage scripts and their controls", glyph::script,
         [&]
         {
             const auto width = ImGui::GetContentRegionAvail().x;
@@ -332,12 +350,13 @@ void draw_script_library()
                 ImGui::Dummy({0.0f, 4.0f});
             }
 
+            const auto scripts = scripting::runtime().scripts();
+            library_list_heading("Installed scripts", scripts.size());
             ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0, 0, 0, 0});
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
             ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 4.0f);
             ImGui::BeginChild("##script_list", {width, std::max(80.0f, ImGui::GetContentRegionAvail().y)}, false);
-            const auto tile_width = width - (ImGui::GetScrollMaxY() > 0.0f ? 10.0f : 0.0f);
-            const auto scripts = scripting::runtime().scripts();
+            const auto tile_width = ImGui::GetContentRegionAvail().x;
             if (scripts.empty())
             {
                 const auto* text = render::localization::tr("No scripts");
@@ -361,4 +380,4 @@ void draw_script_library()
         },
         header_width(), [] { header_actions(); });
 }
-} // namespace ui::menu::detail
+}

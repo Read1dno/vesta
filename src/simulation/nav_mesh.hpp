@@ -12,32 +12,30 @@
 
 namespace simulation
 {
-// The map's navigation mesh (maps/<map>.nav, format 35/36), reduced to what route planning needs: walkable polygons,
-// their links and the ladders. Built once per map on the map-loading thread, then read-only.
 class nav_graph
 {
 public:
     enum class move : std::uint8_t
     {
-        walk,        // level or a step the player walks up
-        jump,        // a ledge or a gap that needs a jump
-        crouch_jump, // a ledge too high for a standing jump
-        drop,        // walking off a ledge
+        walk,
+        jump,
+        crouch_jump,
+        drop,
         ladder_up,
         ladder_down,
     };
 
     struct link
     {
-        std::uint32_t target{};      // area index
-        foundation::vec3 portal{};   // where the route crosses into the target (on this area's floor)
-        foundation::vec3 portal_a{}; // the crossable part of this area's edge, narrowed by the player's radius
+        std::uint32_t target{};
+        foundation::vec3 portal{};
+        foundation::vec3 portal_a{};
         foundation::vec3 portal_b{};
-        foundation::vec3 landing{}; // first point on the target's floor past the crossing (or the ladder's far end)
-        float rise{};               // target floor height at the portal minus this area's
-        std::int32_t ladder{-1};    // ladder index for ladder moves
+        foundation::vec3 landing{};
+        float rise{};
+        std::int32_t ladder{-1};
         move kind{move::walk};
-        bool low_ceiling{}; // the crossing has no room to stand
+        bool low_ceiling{};
     };
 
     struct area
@@ -50,7 +48,7 @@ public:
         foundation::vec3 mins{};
         foundation::vec3 maxs{};
         std::vector<link> links{};
-        bool low_ceiling{}; // somewhere in the area the player has to crouch
+        bool low_ceiling{};
     };
 
     struct ladder
@@ -59,10 +57,9 @@ public:
         float width{};
         foundation::vec3 top{};
         foundation::vec3 bottom{};
-        foundation::vec3 facing{}; // horizontal, from the ladder towards the side it is climbed from
+        foundation::vec3 facing{};
     };
 
-    // One leg of a route: reach `point` in `area`'s successor, moving as `kind`.
     struct step
     {
         std::uint32_t from{};
@@ -77,20 +74,13 @@ public:
         bool low_ceiling{};
     };
 
-    // Reads the file; false (with `error` set) when it is not a navigation mesh this reader understands.
     [[nodiscard]] bool parse(const std::vector<std::uint8_t>& data, std::string& error);
-    // Marks crossings and areas without standing room, from the map's collision geometry when it is loaded.
     void measure_clearance(std::stop_token stop);
 
-    // The area the player stands in: the highest floor at or below `position` (feet), or the nearest one within
-    // `search_radius` when the point is off the mesh. -1 when none.
     [[nodiscard]] std::int32_t locate(const foundation::vec3& position, float search_radius = 128.0f) const;
     [[nodiscard]] float floor_height(std::uint32_t area_index, float x, float y) const;
     [[nodiscard]] bool contains_2d(std::uint32_t area_index, float x, float y) const;
 
-    // A* over areas. Empty when the goal cannot be reached. `allowed` may veto single crossings (from, to);
-    // `weight` scales the cost of entering an area (at least 1, so the straight-line estimate stays admissible), which
-    // lets a caller vary which of several similar routes is taken.
     using link_filter = std::function<bool(std::uint32_t from, std::uint32_t to)>;
     using area_weight = std::function<float(std::uint32_t area)>;
     [[nodiscard]] std::vector<step> route(std::uint32_t start, std::uint32_t goal, const foundation::vec3& goal_point,
@@ -99,7 +89,6 @@ public:
 
     [[nodiscard]] const std::vector<area>& areas() const noexcept { return m_areas; }
     [[nodiscard]] const std::vector<ladder>& ladders() const noexcept { return m_ladders; }
-    // Every polygon edge once (shared edges are not repeated), for drawing the mesh.
     [[nodiscard]] const std::vector<std::pair<foundation::vec3, foundation::vec3>>& edges() const noexcept
     {
         return m_edges;
@@ -118,7 +107,6 @@ private:
     std::vector<std::pair<foundation::vec3, foundation::vec3>> m_edges{};
 };
 
-// The current map's navigation mesh; null while none is loaded. Any thread may read.
 class nav_mesh_holder
 {
 public:
@@ -142,6 +130,5 @@ private:
     return value;
 }
 
-// Loads maps/<map>.nav from the map's archive. Null (and a journal line) when the map has none or it is unreadable.
 [[nodiscard]] std::shared_ptr<const nav_graph> load_nav_mesh(const std::string& map, std::stop_token stop);
-} // namespace simulation
+}

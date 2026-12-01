@@ -17,13 +17,12 @@ namespace simulation
 {
 namespace
 {
-// Player movement limits the route is planned against (CS2 units).
-constexpr float k_step_height = 18.0f;        // walked up without a jump
-constexpr float k_jump_height = 32.0f;        // above this the jump needs a crouch
-constexpr float k_crouch_jump_height = 64.0f; // above this the ledge cannot be climbed: the route goes around
-constexpr float k_gap_jump = 24.0f;           // a horizontal gap wider than this is jumped
-constexpr float k_stand_clearance = 72.0f;    // standing hull height
-constexpr float k_crouch_clearance = 55.0f;   // crouched hull height (with a unit of slack)
+constexpr float k_step_height = 18.0f;
+constexpr float k_jump_height = 32.0f;
+constexpr float k_crouch_jump_height = 64.0f;
+constexpr float k_gap_jump = 24.0f;
+constexpr float k_stand_clearance = 72.0f;
+constexpr float k_crouch_clearance = 55.0f;
 constexpr float k_player_radius = 16.0f;
 
 constexpr std::uint32_t k_nav_magic = 0xFEEDFACEu;
@@ -59,7 +58,6 @@ public:
         return m_offset < m_data.size() ? m_data.size() - m_offset : 0;
     }
 
-    // Embedded KV3 blocks carry generation settings this reader does not need; their header gives their length.
     [[nodiscard]] bool kv3_here() const
     {
         std::uint32_t magic{};
@@ -70,7 +68,7 @@ public:
     }
     [[nodiscard]] bool skip_kv3()
     {
-        constexpr std::size_t k_header = 120; // KV3 v5 header, magic included
+        constexpr std::size_t k_header = 120;
         if (!kv3_here() || m_offset + k_header > m_data.size() || (m_data[m_offset] & 0xFF) != 5)
             return false;
         std::int32_t compressed_total{}, blob_blocks{};
@@ -96,7 +94,6 @@ private:
     return std::hypot(a.x - b.x, a.y - b.y);
 }
 
-// Closest point of segment ab to p, in the horizontal plane; t in [0,1] along ab.
 [[nodiscard]] float closest_t(const foundation::vec3& a, const foundation::vec3& b, const foundation::vec3& p) noexcept
 {
     const auto dx = b.x - a.x, dy = b.y - a.y;
@@ -111,8 +108,6 @@ private:
     return a + (b - a) * t;
 }
 
-// Free height above a floor point: a ray straight up from a step above the floor, so a polygon lying a little below
-// the real ground does not read the ground itself as a ceiling.
 [[nodiscard]] float ceiling_clearance(const collision_world& world, const foundation::vec3& floor)
 {
     constexpr float k_start = 18.0f;
@@ -121,7 +116,7 @@ private:
     const auto hit = world.trace_ray(start, start + foundation::vec3{0.0f, 0.0f, k_probe});
     return hit.hit ? k_start + hit.fraction * k_probe : k_start + k_probe;
 }
-} // namespace
+}
 
 bool nav_graph::parse(const std::vector<std::uint8_t>& data, std::string& error)
 {
@@ -162,7 +157,6 @@ bool nav_graph::parse(const std::vector<std::uint8_t>& data, std::string& error)
         if (!in.skip(4))
             return error = "truncated polygon table", false;
     }
-    // Two reserved words, then the area settings block on an 8-byte boundary.
     if (!in.skip(8))
         return error = "truncated area settings", false;
     in.align(8);
@@ -172,7 +166,7 @@ bool nav_graph::parse(const std::vector<std::uint8_t>& data, std::string& error)
     std::uint32_t area_count{};
     if (!in.read(area_count) || area_count > 1'000'000)
         return error = "bad area count", false;
-    std::vector<std::vector<std::pair<std::uint32_t, std::uint8_t>>> edge_links; // per area: (target id, own edge)
+    std::vector<std::vector<std::pair<std::uint32_t, std::uint8_t>>> edge_links;
     std::vector<std::uint8_t> hulls;
     m_areas.reserve(area_count);
     edge_links.reserve(area_count);
@@ -207,7 +201,7 @@ bool nav_graph::parse(const std::vector<std::uint8_t>& data, std::string& error)
         std::uint32_t encounter_paths{};
         if (!in.read(encounter_paths) || encounter_paths != 0)
             return error = "unsupported encounter paths", false;
-        for (int direction = 0; direction < 2; ++direction) // ladders above, then below; the ladder records say it too
+        for (int direction = 0; direction < 2; ++direction)
         {
             std::uint32_t count{};
             if (!in.read(count) || count > 64 || !in.skip(count * 4ull))
@@ -249,7 +243,7 @@ bool nav_graph::parse(const std::vector<std::uint8_t>& data, std::string& error)
             !in.read(value.top.z) || !in.read(value.bottom.x) || !in.read(value.bottom.y) || !in.read(value.bottom.z) ||
             !in.read(length) || !in.read(direction))
             return error = "truncated ladder", false;
-        for (int slot = 0; slot < 7; ++slot) // four areas at the top, three at the bottom
+        for (int slot = 0; slot < 7; ++slot)
         {
             std::uint32_t id{};
             if (!in.read(id))
@@ -257,13 +251,11 @@ bool nav_graph::parse(const std::vector<std::uint8_t>& data, std::string& error)
             if (id)
                 (slot < 4 ? ladder_top[i] : ladder_bottom[i]).push_back(id);
         }
-        // Facing from the record's compass direction (north is -y); corrected below from the bottom area's side.
         static constexpr float k_facing[4][2]{{0.0f, -1.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, {-1.0f, 0.0f}};
         value.facing =
             direction < 4 ? foundation::vec3{k_facing[direction][0], k_facing[direction][1], 0.0f} : foundation::vec3{};
     }
 
-    // Only the standing-player hull is used.
     std::vector<area> kept;
     std::vector<std::vector<std::pair<std::uint32_t, std::uint8_t>>> kept_links;
     for (std::size_t i = 0; i < m_areas.size(); ++i)
@@ -283,7 +275,6 @@ bool nav_graph::parse(const std::vector<std::uint8_t>& data, std::string& error)
 
 void nav_graph::build_edges()
 {
-    // Corner positions rounded to a quarter unit identify a shared edge from either side.
     const auto key = [](const foundation::vec3& v)
     { return std::tuple{std::lround(v.x * 4.0f), std::lround(v.y * 4.0f), std::lround(v.z * 4.0f)}; };
     std::vector<std::tuple<long, long, long, long, long, long>> seen;
@@ -345,7 +336,6 @@ std::int32_t nav_graph::locate(const foundation::vec3& position, const float sea
         if (!contains_2d(i, position.x, position.y))
             continue;
         const auto floor = floor_height(i, position.x, position.y);
-        // Feet may sit a step above the floor polygon (stairs) and the polygon may float a little above the ground.
         if (floor <= position.z + k_step_height && position.z - floor < 96.0f && floor > best_floor)
         {
             best_floor = floor;
@@ -401,7 +391,6 @@ void nav_graph::build_links(const std::vector<std::vector<std::pair<std::uint32_
             const auto& b = from.corners[(edge + 1) % from.corners.size()];
             const auto edge_length = distance_2d(a, b);
 
-            // The part of this edge the target lies along, narrowed by the player's radius where it is wide enough.
             float lo = 1.0f, hi = 0.0f;
             for (const auto& corner : to.corners)
             {
@@ -423,7 +412,6 @@ void nav_graph::build_links(const std::vector<std::vector<std::pair<std::uint32_
             const auto portal_a = lerp(a, b, lo);
             const auto portal_b = lerp(a, b, hi);
 
-            // Height step and horizontal gap measured where the route crosses.
             const auto target_floor = floor_height(target, portal.x, portal.y);
             const auto rise = target_floor - portal.z;
             float gap = 0.0f;
@@ -444,7 +432,6 @@ void nav_graph::build_links(const std::vector<std::vector<std::pair<std::uint32_
             value.portal_a = portal_a;
             value.portal_b = portal_b;
             value.rise = rise;
-            // Where the feet come down: the target's nearest boundary point to the crossing, a little inside it.
             {
                 foundation::vec3 nearest = to.center;
                 float nearest_distance = std::numeric_limits<float>::max();
@@ -469,7 +456,7 @@ void nav_graph::build_links(const std::vector<std::vector<std::pair<std::uint32_
                 value.landing = landing;
             }
             if (rise > k_crouch_jump_height)
-                continue; // too high to climb: the planner has to go around
+                continue;
             if (rise > k_jump_height)
                 value.kind = move::crouch_jump;
             else if (rise > k_step_height || gap > k_gap_jump)
@@ -491,7 +478,6 @@ void nav_graph::build_links(const std::vector<std::vector<std::pair<std::uint32_
             if (const auto found = index_of.find(id);
                 found != index_of.end() && std::ranges::find(bottom, found->second) == bottom.end())
                 bottom.push_back(found->second);
-        // The ladder is climbed from the side its bottom area is on.
         if (!bottom.empty())
         {
             auto side = m_areas[bottom.front()].center - ladder.bottom;
@@ -499,9 +485,6 @@ void nav_graph::build_links(const std::vector<std::vector<std::pair<std::uint32_
             if (side.length() > 1.0f)
                 ladder.facing = side.normalized();
         }
-        // Off the top: into the upper area itself, at its nearest part to the ladder top (it can lie behind the rungs,
-        // to a side, or in front of a ladder that ends in a shaft), 20 units in. Assuming "behind the rungs" sent the
-        // player into walls and ceilings where the exit is elsewhere.
         const auto top_exit_into = [&](const std::uint32_t area)
         {
             const auto& target = m_areas[area];
@@ -528,7 +511,6 @@ void nav_graph::build_links(const std::vector<std::vector<std::pair<std::uint32_
         for (const auto b : bottom)
             for (const auto t : top)
             {
-                // Off the bottom: a step back from the ladder.
                 const auto top_exit = top_exit_into(t);
                 auto bottom_exit = ladder.bottom + ladder.facing * 24.0f;
                 bottom_exit.z = floor_height(b, bottom_exit.x, bottom_exit.y);
@@ -571,7 +553,6 @@ void nav_graph::measure_clearance(const std::stop_token stop)
                       {
                           if (value.kind == move::ladder_up || value.kind == move::ladder_down)
                           {
-                              // Inside the ladder shaft: the free height at the bottom and at the top exit.
                               const auto& ladder = m_ladders[static_cast<std::size_t>(value.ladder)];
                               const auto bottom = ceiling_clearance(world, ladder.bottom + ladder.facing * 8.0f);
                               const auto top = ceiling_clearance(world, ladder.top - ladder.facing * 8.0f);
@@ -584,8 +565,6 @@ void nav_graph::measure_clearance(const std::stop_token stop)
                           direction.z = 0.0f;
                           if (direction.length() > 1.0f)
                               direction.normalize();
-                          // A ledge is measured on each floor away from its face: a ray from the low floor at the
-                          // face would hit the ledge itself and read as a low ceiling.
                           if (std::abs(value.rise) > k_step_height || value.kind == move::jump)
                           {
                               auto before = value.portal - direction * 16.0f;
@@ -596,7 +575,6 @@ void nav_graph::measure_clearance(const std::stop_token stop)
                               value.low_ceiling = clearance < k_stand_clearance;
                               return clearance < k_crouch_clearance;
                           }
-                          // At the crossing and a little to either side of it along the way.
                           float clearance = ceiling_clearance(world, value.portal);
                           for (const float offset : {-12.0f, 12.0f})
                           {
@@ -622,7 +600,7 @@ std::vector<nav_graph::step> nav_graph::route(const std::uint32_t start, const s
     const auto count = m_areas.size();
     std::vector<float> cost(count, std::numeric_limits<float>::max());
     std::vector<std::int32_t> came_from(count, -1);
-    std::vector<std::int32_t> via(count, -1); // link index in came_from's area
+    std::vector<std::int32_t> via(count, -1);
     using entry = std::pair<float, std::uint32_t>;
     std::priority_queue<entry, std::vector<entry>, std::greater<>> open;
     cost[start] = 0.0f;
@@ -635,7 +613,7 @@ std::vector<nav_graph::step> nav_graph::route(const std::uint32_t start, const s
             break;
         const auto& area = m_areas[current];
         if (estimate - area.center.distance(goal_point) > cost[current] + 0.01f)
-            continue; // stale entry
+            continue;
         for (std::size_t l = 0; l < area.links.size(); ++l)
         {
             const auto& value = area.links[l];
@@ -652,7 +630,7 @@ std::vector<nav_graph::step> nav_graph::route(const std::uint32_t start, const s
             else if (ladder)
                 step_cost += std::abs(value.rise) + 96.0f;
             if (value.low_ceiling || to.low_ceiling)
-                step_cost *= 1.6f; // crouched movement is slower
+                step_cost *= 1.6f;
             if (weight)
                 step_cost *= std::max(weight(value.target), 1.0f);
             const auto next = cost[current] + step_cost;
@@ -695,8 +673,6 @@ std::vector<nav_graph::step> nav_graph::route(const std::uint32_t start, const s
     return steps;
 }
 
-// The game reports the map as a path ("maps/de_mirage.vpk" style); the archive and entry use the bare name, the same
-// normalisation the geometry loader applies.
 [[nodiscard]] std::string bare_map_name(std::string s)
 {
     for (auto& c : s)
@@ -747,4 +723,4 @@ std::shared_ptr<const nav_graph> load_nav_mesh(const std::string& raw_map, const
                       diagnostics::code_domain::mode, static_cast<std::uint32_t>(graph->areas().size()));
     return graph;
 }
-} // namespace simulation
+}

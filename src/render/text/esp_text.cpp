@@ -26,7 +26,6 @@ struct item
     bool outlined{};
 };
 
-// The queue is only touched by the render thread; storage is reused from frame to frame.
 std::vector<item> g_items;
 std::string g_text;
 
@@ -88,7 +87,7 @@ bool ensure_shader() noexcept
     if (FAILED(compiled) ||
         FAILED(g_device->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &g_shader)))
     {
-        g_shader_failed = true; // the text then falls back to plain, unoutlined glyphs
+        g_shader_failed = true;
         return false;
     }
     return true;
@@ -100,8 +99,6 @@ void set_shader(const ImDrawList*, const ImDrawCmd*)
         g_context->PSSetShader(g_shader.Get(), nullptr, 0);
 }
 
-// Widens every glyph quad written since `first_vertex` by one pixel (and its texture rectangle by one texel) so the
-// shader has room to draw the outline around the glyph. The atlas keeps one texel of padding around glyphs.
 void widen(ImDrawList* list, int first_vertex, ImFont* font)
 {
     const ImTextureData* atlas = font && font->ContainerAtlas ? font->ContainerAtlas->TexData : nullptr;
@@ -112,7 +109,6 @@ void widen(ImDrawList* list, int first_vertex, ImFont* font)
     ImDrawVert* vertices = list->VtxBuffer.Data;
     for (int i = first_vertex; i + 3 < list->VtxBuffer.Size; i += 4)
     {
-        // Order written by ImFont::RenderText: top-left, top-right, bottom-right, bottom-left.
         vertices[i + 0].pos.x -= 1.0f;
         vertices[i + 0].pos.y -= 1.0f;
         vertices[i + 0].uv.x -= du;
@@ -131,7 +127,7 @@ void widen(ImDrawList* list, int first_vertex, ImFont* font)
         vertices[i + 3].uv.y += dv;
     }
 }
-} // namespace
+}
 
 void bind(ID3D11DeviceContext* context) noexcept
 {
@@ -148,7 +144,6 @@ void release() noexcept
 void enqueue(const ImDrawList* list, ImFont* font, const float size, const ImVec2 position, const ImU32 color,
              const std::string_view text, const bool outlined)
 {
-    // A caller that never flushes (no overlay frame running) must not make the queue grow without bound.
     if (!list || !font || text.empty() || g_items.size() >= 16384)
         return;
     const ImVec4 clip(list->GetClipRectMin().x, list->GetClipRectMin().y, list->GetClipRectMax().x,
@@ -190,4 +185,4 @@ void flush(ImDrawList* list)
     g_items.clear();
     g_text.clear();
 }
-} // namespace render::esp_text
+}

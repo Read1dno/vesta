@@ -41,7 +41,7 @@ constexpr std::size_t k_max_files = 500;
     return item.is_regular_file(error) && ::_wcsicmp(item.path().extension().c_str(), L".cfg") == 0;
 }
 
-} // namespace
+}
 
 const char* config_library::describe(const outcome value) noexcept
 {
@@ -82,15 +82,16 @@ const std::optional<std::filesystem::path>& config_library::folder()
 config_library::outcome config_library::set_folder(const std::filesystem::path& folder)
 {
     std::error_code error{};
-    if (folder.empty() || !folder.is_absolute() || !std::filesystem::is_directory(folder, error))
+    const auto normalized = platform::windows::data_storage::extended_path(folder);
+    if (!normalized.is_absolute() || !std::filesystem::is_directory(normalized, error))
         return outcome::folder_unusable;
-    if (!platform::windows::write_config_folder(folder))
+    if (!platform::windows::write_config_folder(normalized))
     {
         process_log().warning("[config] the config folder could not be remembered");
         return outcome::folder_unusable;
     }
     m_folder_read = true;
-    m_folder = folder;
+    m_folder = normalized;
     m_cache.clear();
     m_entries.clear();
     m_active.clear();
@@ -107,19 +108,22 @@ void config_library::refresh(const bool force)
 
     const auto& root = folder();
     m_entries.clear();
+    m_folder_available = false;
     if (!root)
+    {
+        m_cache.clear();
         return;
-    std::error_code error{};
-    std::filesystem::directory_iterator iterator{*root, std::filesystem::directory_options::skip_permission_denied,
-                                                 error};
-    if (error)
-        return;
+    }
 
+    std::error_code scan_error{};
+    std::filesystem::directory_iterator iterator{*root, scan_error};
     std::unordered_map<std::wstring, cached_file> next{};
-    for (const auto& item : iterator)
+    for (const std::filesystem::directory_iterator end; !scan_error && iterator != end; iterator.increment(scan_error))
     {
         if (next.size() >= k_max_files)
             break;
+        const auto& item = *iterator;
+        std::error_code error{};
         if (!is_config_file(item))
             continue;
         const auto written = item.last_write_time(error);
@@ -149,6 +153,12 @@ void config_library::refresh(const bool force)
             cached.entry.name = "config";
         next.emplace(path.native(), std::move(cached));
     }
+    if (scan_error)
+    {
+        m_cache.clear();
+        return;
+    }
+    m_folder_available = true;
     m_cache = std::move(next);
     for (const auto& [path, cached] : m_cache)
         m_entries.push_back(cached.entry);
@@ -156,7 +166,6 @@ void config_library::refresh(const bool force)
         m_entries,
         [](const library_entry& left, const library_entry& right)
         {
-            // Usable configs first, refused files at the end.
             const bool left_broken = left.problem != file::problem::none;
             const bool right_broken = right.problem != file::problem::none;
             if (left_broken != right_broken)
@@ -165,6 +174,14 @@ void config_library::refresh(const bool force)
                 left.name, right.name, [](const char a, const char b)
                 { return std::tolower(static_cast<unsigned char>(a)) < std::tolower(static_cast<unsigned char>(b)); });
         });
+}
+
+config_library::outcome config_library::ready_for_write()
+{
+    if (!folder())
+        return outcome::no_folder;
+    refresh(true);
+    return m_folder_available ? outcome::done : outcome::folder_unusable;
 }
 
 bool config_library::name_taken(const std::string_view name, const std::filesystem::path& except) const
@@ -203,8 +220,12 @@ std::string config_library::unique_name(const std::string_view base) const
 config_library::outcome config_library::write(const std::filesystem::path& path, const std::string_view name,
                                               const nlohmann::json& settings)
 {
-    if (const auto error = platform::windows::write_file_atomically(path, file::serialize(name, settings, unix_now())))
+    if (const auto error = platform::windows::write_file_atomically(
+            path, file::serialize(name, settings, unix_now()), platform::windows::parent_directory::existing_only))
     {
+        std::error_code status;
+        if (!std::filesystem::is_directory(path.parent_path(), status))
+            return outcome::folder_unusable;
         process_log().warning("[config] cannot save {}: {}", utf8(path), error.message());
         return outcome::write_failed;
     }
@@ -240,9 +261,8 @@ config_library::outcome config_library::load(const library_entry& entry)
 
 config_library::outcome config_library::save_current_as(const std::string_view name)
 {
-    if (!folder())
-        return outcome::no_folder;
-    refresh(true);
+    if (const auto state = ready_for_write(); state != outcome::done)
+        return state;
     const auto cleaned = file::clean_name(name);
     if (cleaned.empty())
         return outcome::invalid_name;
@@ -256,8 +276,10 @@ config_library::outcome config_library::save_current_as(const std::string_view n
     return result;
 }
 
-config_library::outcome config_library::overwrite(const library_entry& entry)
+config_library::outcome config_library::overwrite(const library_entry entry)
 {
+    if (const auto state = ready_for_write(); state != outcome::done)
+        return state;
     if (entry.problem != file::problem::none)
         return outcome::rejected;
     const auto result = write(entry.path, entry.name, build_config_json());
@@ -267,14 +289,13 @@ config_library::outcome config_library::overwrite(const library_entry& entry)
     return result;
 }
 
-config_library::outcome config_library::rename(const library_entry& entry, const std::string_view name)
+config_library::outcome config_library::rename(const library_entry entry, const std::string_view name)
 {
-    if (!folder())
-        return outcome::no_folder;
+    if (const auto state = ready_for_write(); state != outcome::done)
+        return state;
     const auto cleaned = file::clean_name(name);
     if (cleaned.empty())
         return outcome::invalid_name;
-    refresh(true);
     if (name_taken(cleaned, entry.path))
         return outcome::name_taken;
     const auto document = file::read(entry.path, true);
@@ -284,7 +305,6 @@ config_library::outcome config_library::rename(const library_entry& entry, const
         return outcome::rejected;
     }
 
-    // The new content goes to the new file first; the old one is removed only after that succeeded.
     const bool same_stem = ::_wcsicmp(file::file_stem_for(cleaned).c_str(), entry.path.stem().c_str()) == 0;
     const auto target = same_stem ? entry.path : free_path_for(cleaned);
     if (const auto result = write(target, cleaned, document->settings); result != outcome::done)
@@ -303,11 +323,10 @@ config_library::outcome config_library::rename(const library_entry& entry, const
     return outcome::done;
 }
 
-config_library::outcome config_library::duplicate(const library_entry& entry)
+config_library::outcome config_library::duplicate(const library_entry entry)
 {
-    if (!folder())
-        return outcome::no_folder;
-    refresh(true);
+    if (const auto state = ready_for_write(); state != outcome::done)
+        return state;
     const auto document = file::read(entry.path, true);
     if (!document)
     {
@@ -336,8 +355,8 @@ config_library::outcome config_library::remove(const library_entry& entry)
 
 config_library::outcome config_library::import_file(const std::filesystem::path& source)
 {
-    if (!folder())
-        return outcome::no_folder;
+    if (const auto state = ready_for_write(); state != outcome::done)
+        return state;
     const auto document = file::read(source, true);
     if (!document)
     {
@@ -346,7 +365,6 @@ config_library::outcome config_library::import_file(const std::filesystem::path&
         return outcome::rejected;
     }
     m_last_problem = file::problem::none;
-    refresh(true);
     const auto name = unique_name(document->legacy ? utf8(source.stem()) : document->name);
     const auto path = free_path_for(name);
     const auto result = write(path, name, document->settings);
@@ -364,4 +382,4 @@ config_library& library()
     static config_library value{};
     return value;
 }
-} // namespace config
+}

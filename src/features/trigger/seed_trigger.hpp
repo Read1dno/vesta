@@ -34,4 +34,4 @@ inline seed_trigger_t& seed_trigger()
     return instance;
 }
 
-} // namespace features::trigger
+}

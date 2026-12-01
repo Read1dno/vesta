@@ -63,8 +63,6 @@ struct visual_profile
 
         struct editor_layout
         {
-            // About a two-pixel visual gap between the outlined text and the box
-            // at the reference size. Exterior spacing remains stable at distance.
             layout_element name{0.494192481f, -0.018994622f, 1.160000086f};
             layout_element weapon{0.50f, 1.038997650f, 1.0f};
             layout_element health{-0.017735176f, 0.50f, 0.920000017f};
@@ -337,16 +335,13 @@ struct visual_profile
         bool show_info_panel{true};
         foundation::rgba panel_background{12, 13, 18, 225};
 
-        // The safe-zone contour is derived from the baked blast-damage map.
         bool show_safe_zone{true};
         foundation::rgba safe_zone_color{70, 235, 105, 240};
         int safe_zone_bands{1};
         float safe_zone_band_step{4.0f};
-        float safe_zone_draw_radius{1200.0f}; // only submit the nearby contour around the local player
+        float safe_zone_draw_radius{1200.0f};
     } m_bomb{};
 
-    // How No Flash / No Smoke draw the map: lit surfaces (flat normals, sun, sky light, shadows), the same with their
-    // triangle edges, or the edges alone. The edges are drawn in the surface shader, so they never flicker.
     enum world_style : int
     {
         world_shaded,
@@ -361,16 +356,15 @@ struct visual_profile
         float max_distance{1000.0f};
         int style{world_shaded};
         bool shadows{true};
-        float line_width{1.0f}; // pixels
+        float line_width{1.0f};
         foundation::rgba background_color{0, 0, 0, 255};
         foundation::rgba surface_color{178, 186, 198, 255};
-        foundation::rgba wireframe_color{210, 215, 225, 70}; // the edge lines
+        foundation::rgba wireframe_color{210, 215, 225, 70};
     } m_no_flash{};
 
     struct no_smoke
     {
         bool enabled{false};
-        // Surfaces up to this far are shown where the view to them passes through a smoke.
         float max_distance{4000.0f};
         int style{world_shaded};
         bool shadows{true};
@@ -400,8 +394,6 @@ struct visual_profile
 
     struct chams
     {
-        // Order must match the material dispatch in the chams pixel shader and
-        // k_chams_materials in the menu.
         enum material_type : int
         {
             solid = 0,
@@ -421,14 +413,14 @@ struct visual_profile
             bool wireframe{false};
             foundation::rgba color{255, 60, 60, 220};
 
-            float roughness{0.35f};                    // shaded, iridescent
-            float metalness{0.0f};                     // shaded
-            float exponent{2.0f};                      // glow, glow_outline, glossy
-            float falloff{0.5f};                       // glow_outline, glossy
-            float fresnel_fill{0.25f};                 // glow_outline, glossy
-            float strength{1.0f};                      // iridescent
-            float speed{1.0f};                         // water_flow
-            foundation::rgba tint{120, 200, 255, 255}; // glossy
+            float roughness{0.35f};
+            float metalness{0.0f};
+            float exponent{2.0f};
+            float falloff{0.5f};
+            float fresnel_fill{0.25f};
+            float strength{1.0f};
+            float speed{1.0f};
+            foundation::rgba tint{120, 200, 255, 255};
         };
 
         bool enabled{true};
@@ -546,10 +538,10 @@ struct visual_profile
     {
         bool enabled{false};
         bool local_sync{false};
-        float duration{1.6f}; // seconds a ring lasts before it is gone
-        float radius{34.0f};  // final world-space ring radius
+        float duration{1.6f};
+        float radius{34.0f};
         foundation::rgba color{120, 200, 255, 200};
     } m_sound{};
 };
 
-} // namespace config
+}

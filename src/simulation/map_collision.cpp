@@ -126,7 +126,7 @@ struct surface_ctx
     const auto* interact = attr->find("m_InteractAsStrings");
     if (!interact || !interact->is_array() || interact->size() == 0)
     {
-        return false; // no interaction flags -> plain solid surface, keep it
+        return false;
     }
 
     bool grenade_clip{};
@@ -259,8 +259,6 @@ void append_mesh(const assets::kv3::object* mesh, const collision_world::surface
     }
 }
 
-// m_Hull: convex half-edge mesh, fan-triangulated per face. Byte-wide indices
-// cap a hull at 256 edges/verts, which holds for CS2's convex pieces.
 void append_hull(const assets::kv3::object* hull, const collision_world::surface_info& surface, std::uint64_t solid_id,
                  std::vector<collision_world::triangle>& out)
 {
@@ -429,7 +427,6 @@ read_game_surface_overrides(assets::vpk_archive& pak)
     {
         surface_catalog_data result{};
 
-        // Without the catalog bullets fall back to built-in surface defaults: penetration is less exact but works.
         const auto unavailable = [&result](const std::string_view reason)
         {
             game::bound_memory().log.warning("[bvh] surface property catalog unavailable: {}", reason);
@@ -537,7 +534,6 @@ read_game_surface_overrides(assets::vpk_archive& pak)
         }
         catch (const std::exception& error)
         {
-            // Bullets then use the built-in surface defaults; penetration is less exact but still works.
             game::bound_memory().log.warning("[bvh] surface property catalog unreadable: {}", error.what());
         }
 
@@ -640,8 +636,6 @@ void extract_phys(const assets::kv3::object& root, const surface_ctx& sctx, std:
     }
 }
 
-// Standard Source AngleMatrix (QAngle pitch/yaw/roll, degrees) + uniform
-// scale, applied as world = origin + R * (scale * local).
 struct entity_transform
 {
     foundation::vec3 origin{};
@@ -755,8 +749,6 @@ struct solid_cache_entry
     std::string model_path{};
 };
 
-// Archives and caches behind the entity geometry scan. pak01 has 132k entries, so it is opened once and kept; the
-// map archive and the model and entity caches follow the current map. Used by the map parse worker only.
 struct entity_geometry_sources
 {
     assets::vpk_archive pak{};
@@ -831,7 +823,6 @@ bool append_entity_geometry(entity_geometry_sources& sources, std::vector<collis
                     }
                     catch (const std::exception& error)
                     {
-                        // The entity then has no collision of its own; the rest of the map is unaffected.
                         game::bound_memory().log.warning("[bvh] physics of {} unreadable: {}", model, error.what());
                     }
                 }
@@ -934,12 +925,9 @@ bool append_entity_geometry(entity_geometry_sources& sources, std::vector<collis
                 continue;
             }
 
-            // Doors and breakables for the walk bot, whether or not they have a model of their own (breakable glass,
-            // boards and vents are mostly brushes without one, and would be skipped just below).
             {
                 const auto& name = cached_solid->second.class_name;
                 const bool door = name.find("Door") != std::string::npos;
-                // Props break when they have health (boards, vents, crates); plain props have none.
                 const bool breakable_prop =
                     name.find("Prop") != std::string::npos && game::bound_memory().process.load<std::int32_t>(
                                                                   entity + SCHEMA("C_BaseEntity", "m_iHealth"_id)) > 0;
@@ -1039,9 +1027,8 @@ bool append_entity_geometry(entity_geometry_sources& sources, std::vector<collis
     return true;
 }
 
-} // namespace
+}
 
-// Archives and model geometry kept between entity refreshes of the current map. Map loader thread only.
 struct collision_world::entity_sources : entity_geometry_sources
 {
 };
@@ -1113,7 +1100,6 @@ bool collision_world::build_from_map_file(const std::string& map_name_raw, const
     }
     catch (const assets::kv3::decode_error& e)
     {
-        // The code (reason, KV3 version, compression) is the only part of the failure that reaches a release journal.
         diagnostics::emit(diagnostics::event::map_geometry_kv3_failed, diagnostics::severity::warning,
                           diagnostics::code_domain::mode, e.code());
         game::bound_memory().log.warning("[bvh] PHYS kv3 decode failed for {}: {}", map, e.what());
@@ -1133,8 +1119,6 @@ bool collision_world::build_from_map_file(const std::string& map_name_raw, const
         return false;
     }
 
-    // Both hash->handle and bullet material fields come from the VPK catalog.
-    // This keeps static map collision independent of client.dll signatures.
     const auto& catalog = surface_catalog();
     const surface_ctx sctx{&catalog.hash_index, &catalog.table, &catalog.densities};
     if (catalog.hash_index.empty() || catalog.table.empty())
@@ -1163,9 +1147,6 @@ bool collision_world::build_from_map_file(const std::string& map_name_raw, const
     diagnostics::emit(diagnostics::event::map_geometry_world, diagnostics::severity::information,
                       diagnostics::code_domain::mode, static_cast<std::uint32_t>(world_tris));
 
-    // Publish immutable world collision first. Dynamic entity geometry is built by
-    // refresh_map_entities after map_loader commits this world, so a heavy map
-    // cannot hold the combat path hostage to entity extraction.
     game::bound_memory().log.info("[bvh] map geometry for {}: {} world triangles", map, world_tris);
 
     collision_world built{};
@@ -1209,7 +1190,7 @@ void collision_world::refresh_map_entities(std::stop_token stop)
         std::shared_lock lock(m_mutex);
         if (m_world_triangle_count == 0 || m_world_triangle_count != m_triangles.size())
         {
-            return; // no file build yet
+            return;
         }
         map = m_map_name;
         previous_hash = m_entity_state_hash;
@@ -1249,14 +1230,12 @@ void collision_world::refresh_map_entities(std::stop_token stop)
         total_triangles = m_triangles.size() + built->m_triangles.size();
         previous_entity_triangles = m_entity_triangle_count;
         m_entity_triangle_count = built->m_triangles.size();
-        // The previous meshes retire after unlocking, including their large buffers.
         m_entity_render.swap(retired_render);
         m_entity_collision.swap(retired_collision);
         m_entity_state_hash = entity_hash;
         ++m_entity_render_revision;
         m_geometry_revision.fetch_add(1, std::memory_order_release);
     }
-    // Moving doors and props republish every few hundred milliseconds; the journal only needs the size changing.
     if (built->m_triangles.size() != previous_entity_triangles)
         diagnostics::emit(diagnostics::event::map_geometry_entities, diagnostics::severity::information,
                           diagnostics::code_domain::mode, static_cast<std::uint32_t>(built->m_triangles.size()));
@@ -1265,7 +1244,7 @@ void collision_world::refresh_map_entities(std::stop_token stop)
                                   built->m_triangles.size(), total_triangles);
 }
 
-} // namespace simulation
+}
 
 namespace simulation
 {
@@ -1274,4 +1253,4 @@ std::shared_ptr<const std::vector<interactive_entity>> interactive_entities()
     std::scoped_lock lock(g_interactive_mutex);
     return g_interactive;
 }
-} // namespace simulation
+}

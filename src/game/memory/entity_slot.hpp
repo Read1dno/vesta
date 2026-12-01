@@ -8,23 +8,20 @@
 
 namespace game
 {
-// Layout of CGameEntitySystem's identity list: an array of chunk pointers, each chunk holding 512 identity slots.
 namespace entity_list
 {
 inline constexpr std::uintptr_t chunk_table_offset = 0x10;
 inline constexpr std::size_t slots_per_chunk = 512;
 inline constexpr std::size_t slot_stride = 0x70;
 inline constexpr std::size_t chunk_bytes = slots_per_chunk * slot_stride;
-// Offset of the handle (index | serial) a slot currently holds.
 inline constexpr std::size_t slot_handle_offset = 0x10;
 inline constexpr std::uint32_t index_mask = 0x7fff;
 inline constexpr std::uint32_t slot_mask = 0x1ff;
 inline constexpr std::uint32_t chunk_shift = 9;
 inline constexpr std::uint32_t invalid_handle = 0xffffffffu;
 inline constexpr std::uint32_t empty_handle = 0xfffffffeu;
-// Player controllers occupy indices 1..64 of the first chunk.
 inline constexpr std::size_t controller_slots = 65;
-} // namespace entity_list
+}
 
 template<class Reader>
 [[nodiscard]] bool read_player_controller_slots(std::uintptr_t list,
@@ -71,4 +68,4 @@ template<class Reader>
     std::memcpy(&resident, slot.data() + entity_list::slot_handle_offset, sizeof(resident));
     return entity >= k_lowest_user_address && (!validate_serial || resident == handle) ? entity : 0;
 }
-} // namespace game
+}

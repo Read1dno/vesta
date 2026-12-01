@@ -8,7 +8,6 @@ template<class Bounds>
 {
     const auto p = std::clamp(progress, 0.0f, 1.0f);
     const auto t = p * p;
-    // GS_Death: radial [24,76], vertical multiplier [0.25,1.10], gravity 58.
     const auto lateral = 76.0f * t;
     bounds.mins.x -= lateral;
     bounds.mins.y -= lateral;
@@ -18,4 +17,4 @@ template<class Bounds>
     bounds.maxs.z += 25.6f * t;
     return bounds;
 }
-} // namespace features::chams::detail
+}

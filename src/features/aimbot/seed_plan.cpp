@@ -75,4 +75,4 @@ bool aimbot_t::safe_seed_match(const seed_shot_plan& plan, const std::pair<bool,
     return matches.first && matches.second;
 }
 
-} // namespace features::aimbot
+}

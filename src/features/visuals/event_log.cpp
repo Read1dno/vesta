@@ -154,4 +154,4 @@ std::vector<event_log_entry> event_log_t::snapshot(const float lifetime_seconds,
     return result;
 }
 
-} // namespace features::visuals
+}

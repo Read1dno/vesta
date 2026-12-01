@@ -35,8 +35,6 @@ struct script_info
     bool enabled{};
     bool autoload{};
     bool hot_reload{true};
-    // The built-in web radar, recognised by its digest: it runs outside the sandbox. Every other script is restricted
-    // to the Vesta API (see scripting/sandbox.hpp).
     bool trusted{};
     std::size_t memory_bytes{};
     double last_callback_ms{};
@@ -98,7 +96,6 @@ public:
     void set_hot_reload(std::string_view id, bool enabled);
     void reload(std::string_view id);
     [[nodiscard]] bool import_script(const std::filesystem::path& source);
-    // Stops the script and moves its file (or its package folder) to the Recycle Bin.
     [[nodiscard]] bool remove(std::string_view id);
 
     [[nodiscard]] std::filesystem::path root_path() const;
@@ -115,4 +112,4 @@ inline runtime_t& runtime()
     return value;
 }
 
-} // namespace scripting
+}

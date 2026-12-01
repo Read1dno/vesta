@@ -6,10 +6,6 @@
 
 namespace diagnostics
 {
-// Only fixed product events and numeric native codes cross the journal boundary.
-// No arbitrary messages, paths, identities, pointer values or script contents.
-//
-// Every event is listed once here; the enumeration and the name written to the journal both come from this list.
 #define VESTA_JOURNAL_EVENTS(X)                                                                                        \
     X(bootstrap_begin, "bootstrap.begin")                                                                              \
     X(bootstrap_exit, "bootstrap.exit")                                                                                \
@@ -117,6 +113,7 @@ namespace diagnostics
     X(walkbot_idle, "walkbot.idle")                                                                                    \
     X(walkbot_route, "walkbot.route")                                                                                  \
     X(walkbot_obstacle, "walkbot.obstacle")                                                                            \
+    X(walkbot_buy, "walkbot.buy")                                                                                      \
     X(matchflow_action, "matchflow.action")                                                                            \
     X(matchflow_missing, "matchflow.missing")                                                                          \
     X(diagnostic_warning, "diagnostic.warning")
@@ -159,7 +156,6 @@ enum class severity : std::uint8_t
     error
 };
 
-// How the numeric code of a record is to be read.
 enum class code_domain : std::uint8_t
 {
     none,
@@ -167,9 +163,7 @@ enum class code_domain : std::uint8_t
     hresult,
     system,
     worker,
-    // A feature-specific value: a stage, a count or a reason enumerator.
     mode,
-    // The identity of a diagnostic message (FNV-1a of its format pattern), see diagnostics::logger.
     message,
     last = message
 };
@@ -179,4 +173,4 @@ enum class code_domain : std::uint8_t
     const auto index = static_cast<std::size_t>(id);
     return index < event_names.size() ? event_names[index] : std::string_view{"invalid"};
 }
-} // namespace diagnostics
+}

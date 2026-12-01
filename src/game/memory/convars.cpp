@@ -11,10 +11,7 @@ namespace game
 
 namespace
 {
-// ConVarData: the current value; +8 holds the default, not the live value.
 constexpr std::uintptr_t k_value_offset = 0x58;
-// The list-head slot inside CCvar drifts between builds; each candidate is probed and the one that yields a large
-// set of named entries wins (a wrong slot yields almost none, the real list has thousands).
 constexpr std::array<std::uintptr_t, 6> k_list_head_offsets{0x48, 0x40, 0x50, 0x58, 0x60, 0x68};
 constexpr std::size_t k_min_variables = 200;
 constexpr std::size_t k_node_stride = 16;
@@ -33,7 +30,7 @@ constexpr std::size_t k_name_capacity = 128;
                           c == '.';
                });
 }
-} // namespace
+}
 
 std::uintptr_t variable_registry::find(const std::uint32_t name_id)
 {
@@ -139,4 +136,4 @@ template float variable_registry::get<float>(std::uintptr_t);
 template bool variable_registry::get<bool>(std::uintptr_t);
 template std::uint8_t variable_registry::get<std::uint8_t>(std::uintptr_t);
 
-} // namespace game
+}

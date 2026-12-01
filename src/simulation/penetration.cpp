@@ -71,7 +71,7 @@ static void scale_damage(int hitgroup, int armor, bool has_helmet, int team, flo
     damage = std::floor(damage_to_health);
 }
 
-} // namespace detail
+}
 
 void ballistics_t::penetration::prepare(std::uintptr_t weapon_vdata, std::uintptr_t weapon)
 {
@@ -244,4 +244,4 @@ float ballistics_t::penetration::get_max_damage(int hitgroup, int target_armor, 
     return damage;
 }
 
-} // namespace simulation
+}

@@ -22,8 +22,6 @@ constexpr std::uint32_t magic = 0x4D414843;
 constexpr std::uint32_t version = 6;
 constexpr std::uint32_t maximum_string = 1u << 20;
 
-// The legacy writer stores these fields individually without padding. Prove
-// that bulk IO has exactly the same byte representation on this platform.
 static_assert(std::endian::native == std::endian::little);
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
 static_assert(sizeof(int) == 4);
@@ -200,7 +198,7 @@ private:
     FILE* m_file{};
     bool m_owned{};
 };
-} // namespace
+}
 
 result load(const std::filesystem::path& path, skinned_mesh& out) noexcept
 {
@@ -286,4 +284,4 @@ result save(const std::filesystem::path& path, const skinned_mesh& mesh) noexcep
         return result::io_error;
     }
 }
-} // namespace features::chams::mesh_file
+}

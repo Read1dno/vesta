@@ -23,12 +23,10 @@ namespace
 {
 constexpr ImU32 k_wm_bg = IM_COL32(13, 13, 18, 140);
 constexpr ImU32 k_wm_border = IM_COL32(255, 255, 255, 18);
-// Notices must stay readable over any game scene, so their body is more opaque than the watermark's.
 constexpr ImU32 k_wm_bg_solid = IM_COL32(13, 13, 18, 226);
 constexpr ImU32 k_wm_text = IM_COL32(248, 248, 242, 255);
 constexpr ImU32 k_wm_muted = IM_COL32(150, 150, 160, 255);
 
-// Uppercase, matching the sidebar wordmark.
 constexpr const char* k_wm_brand = "VESTA";
 
 enum class stat_icon
@@ -45,7 +43,6 @@ void draw_stat_icon(ImDrawList* dl, stat_icon icon, float x, float y, float size
 
     if (icon == stat_icon::cpu)
     {
-        // Original CPU chip: rounded body plus three pill-shaped pins per side.
         constexpr float body_inset = 0.1822f;
         constexpr float pin_w = 0.1018f;
         constexpr float pin_len = 0.1332f;
@@ -71,7 +68,6 @@ void draw_stat_icon(ImDrawList* dl, stat_icon icon, float x, float y, float size
 
     if (icon == stat_icon::ping)
     {
-        // Segoe MobSignal5 reference: four equally spaced, ascending bars.
         constexpr std::array<float, 4> heights{0.24f, 0.42f, 0.60f, 0.78f};
         constexpr auto left = 0.10f;
         constexpr auto bottom = 0.88f;
@@ -118,7 +114,6 @@ void draw_stat_icon(ImDrawList* dl, stat_icon icon, float x, float y, float size
     }
 }
 
-// Share of all logical CPUs used by this process, refreshed twice a second.
 class cpu_sampler
 {
 public:
@@ -170,7 +165,6 @@ private:
     std::chrono::steady_clock::time_point m_next{};
 };
 
-// Scoreboard ping of the local controller, refreshed four times a second.
 class ping_sampler
 {
 public:
@@ -194,7 +188,6 @@ private:
     std::chrono::steady_clock::time_point m_next{};
 };
 
-// Connection instability: the spread of recent ping samples relative to their mean, as 0..100.
 class instability_sampler
 {
 public:
@@ -239,7 +232,6 @@ private:
     std::chrono::steady_clock::time_point m_next{};
 };
 
-// Frames drawn by the overlay per second, counted over half-second windows.
 class frame_rate_counter
 {
 public:
@@ -262,7 +254,6 @@ private:
     std::chrono::steady_clock::time_point m_window_start{std::chrono::steady_clock::now()};
 };
 
-// Green below the low threshold, amber up to the high one, red beyond.
 ImU32 threshold_color(float value, float low, float high)
 {
     if (value <= low)
@@ -336,12 +327,9 @@ private:
             std::clamp(position.y, 0.0f, std::max(0.0f, display.y - size.y))};
 }
 
-// Moves a HUD panel with the left button and, when given its scale, resizes it with the wheel. Only active while the
-// menu is open and owns the mouse.
 class panel_drag
 {
 public:
-    // `origin` and `size` describe the panel as last laid out; returns the dragged origin, or `origin` when idle.
     ImVec2 update(const bool interactive, const ImVec2 origin, const ImVec2 size, float* scale = nullptr)
     {
         if (!interactive)
@@ -369,7 +357,6 @@ private:
     ImVec2 m_grab{};
 };
 
-// A font of the overlay atlas with its size, falling back to ImGui's default font.
 struct hud_font
 {
     ImFont* font{};
@@ -390,7 +377,6 @@ struct hud_font
     return (color & 0x00ffffffu) | (alpha << 24);
 }
 
-// Soft drop shadow cast to the bottom right of a panel.
 void draw_panel_shadow(ImDrawList* draw, const ImVec2 min, const ImVec2 max, const float rounding, const float step,
                        const float strength)
 {
@@ -403,7 +389,6 @@ void draw_panel_shadow(ImDrawList* draw, const ImVec2 min, const ImVec2 max, con
     }
 }
 
-// Everything the HUD keeps between frames. All of it is touched on the render thread only.
 struct hud_state
 {
     frame_rate_counter frame_rate;
@@ -478,7 +463,6 @@ void migrate_screen_layout(config::general_profile::screen_layout& layout, const
     return font->CalcTextSizeA(size, FLT_MAX, 0.0f, text).x;
 }
 
-// Baseline that centers the visible ink of `parts` (not the font's line box) vertically in a box.
 [[nodiscard]] float ink_centered_y(ImFont* font, const float size, const std::initializer_list<const char*> parts,
                                    const float box_top, const float box_height)
 {
@@ -562,16 +546,13 @@ struct watermark_chips
     return chips;
 }
 
-// Fonts and spacing of the watermark at the current scale, and the panel size in both orientations.
 struct watermark_metrics
 {
     ImFont* brand_font{};
     float brand_size{};
     ImFont* text_font{};
     float text_size{};
-    float scale{}; // DPI times the user's scale
-    // Every metric reserves the same square em-box, which keeps the glyph/value
-    // rhythm identical in both horizontal and vertical watermark layouts.
+    float scale{};
     float icon_size{};
     float brand_width{};
     float label_gap{};
@@ -593,7 +574,6 @@ struct watermark_metrics
     }
 };
 
-// "VESTA" uses the menu's brand font (as the sidebar logo) at a much smaller size; the stats use its regular font.
 [[nodiscard]] watermark_metrics measure_watermark(const float dpi_scale, const float user_scale,
                                                   const watermark_chips& chips)
 {
@@ -641,9 +621,6 @@ struct watermark_placement
     bool vertical{};
 };
 
-// Positions the panel from its saved layout or the drag in progress. Dragged against a side edge the watermark turns
-// vertical, against the top or bottom horizontal; its size eases towards the target, so toggling a stat or turning the
-// panel grows it smoothly.
 [[nodiscard]] watermark_placement place_watermark(config::general_profile::watermark& cfg, const watermark_metrics& m,
                                                   panel_drag& drag, ImVec2& animated_size, const bool interactive,
                                                   const float dpi_scale)
@@ -756,7 +733,7 @@ void draw_watermark_horizontal(ImDrawList* draw, const watermark_metrics& m, con
     }
 }
 
-} // namespace
+}
 
 struct panels::state : hud_state
 {
@@ -796,8 +773,6 @@ void panels::draw_watermark(const bool interactive)
     draw->AddRectFilled(min, max, k_wm_bg, rounding);
     draw->AddRect(min, max, k_wm_border, rounding, ImDrawFlags_None, std::max(1.0f, metrics.scale));
 
-    // Content is clipped to the animated panel so it reveals/hides cleanly while
-    // the box grows or shrinks.
     draw->PushClipRect(min, max, true);
     if (placement.vertical)
         draw_watermark_vertical(draw, metrics, chips, min, max);
@@ -814,8 +789,6 @@ void panels::draw_spectator_list(bool interactive)
         return;
     }
 
-    // The 200ms observer-chain scan is collected on the game worker. Rendering
-    // consumes an immutable snapshot and performs no process-memory calls.
     const auto specs = game::world().spectators();
 
     const auto dpi_scale = overlay_dpi_scale();
@@ -939,7 +912,7 @@ void draw_compact_panel(const char* title, const std::vector<compact_panel_row>&
             y += text_size + gap;
         }
 }
-} // namespace
+}
 
 void panels::draw_event_log(const bool interactive)
 {
@@ -1008,9 +981,6 @@ void panels::draw_event_log(const bool interactive)
 }
 
 
-// A system message plate in the top-left corner: always the same place and look, not configurable. It reports
-// what the player needs to know right now (map geometry missing, compatibility mode, Lua unavailable, previous
-// crash). Each plate can be closed with its cross while the menu is open; the overlay ignores the mouse otherwise.
 void panels::draw_system_notices(const bool interactive)
 {
     using diagnostics::readiness::state;
@@ -1069,7 +1039,6 @@ void panels::draw_system_notices(const bool interactive)
         const char* title = item.severity == ui::notices::level::error     ? "Error"
                             : item.severity == ui::notices::level::warning ? "Warning"
                                                                            : "Notice";
-        // Same panel language as the event log and watermark: translucent dark body, hairline border, 3 px accent bar.
         const float rounding = 9.0f * metric;
         draw->AddRectFilled(minimum, maximum, k_wm_bg_solid, rounding);
         draw->AddRect(minimum, maximum, k_wm_border, rounding, ImDrawFlags_None, std::max(1.0f, metric));
@@ -1083,7 +1052,6 @@ void panels::draw_system_notices(const bool interactive)
             draw->AddText(font, text_size * 0.9f, {text_x, maximum.y - pad - text_size * 0.9f}, k_wm_muted,
                           render::localization::tr("Open the menu to close this message."));
 
-        // Close cross.
         const float cross = 9.0f * metric;
         const ImVec2 cross_center{maximum.x - pad - cross * 0.5f, minimum.y + pad + icon * 0.5f};
         const bool hovered = interactive && mouse.x >= cross_center.x - cross && mouse.x <= cross_center.x + cross &&
@@ -1187,7 +1155,6 @@ void panels::draw_bomb_info(bool interactive)
     {
         if (!interactive)
             return;
-        // Menu-open preview makes the otherwise event-driven panel positionable.
         state.planted = true;
         state.time_remaining = 32.8f;
         state.timer_length = 40.0f;
@@ -1305,4 +1272,4 @@ void panels::draw_bomb_info(bool interactive)
     draw->PopClipRect();
 }
 
-} // namespace ui::hud
+}

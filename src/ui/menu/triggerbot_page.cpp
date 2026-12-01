@@ -29,12 +29,10 @@ void menu_t::draw_triggerbot()
                                select_row("Seed Type", global.triggerbot_seed_type, seed_types);
                                aim_parts_row(global.triggerbot_hitbox_parts);
                                if (global_seeded)
-                                   slider_row("Reaction Time (ms)", global.triggerbot_reaction_time, 0, 400);
+                                   slider_row("Reaction Time (ms)", global.triggerbot_reaction_time, 0, 1000);
                                else
                                {
                                    slider_row("Hitchance", global.triggerbot_hitchance, 0.0f, 100.0f, "%", 1.0f);
-                                   // Auto Stop belongs to the trigger: it only exists for the unseeded trigger, which needs the
-                                   // player standing still for the hit chance to hold.
                                    auto& stop = config::general_settings.m_auto_stop;
                                    toggle_popup_row(
                                        "Auto Stop", stop.enabled, 2,
@@ -80,7 +78,7 @@ void menu_t::draw_triggerbot()
                                aim_parts_row(group.triggerbot_hitbox_parts);
                                if (group_seeded)
                                {
-                                   slider_row("Reaction Time (ms)", group.triggerbot_reaction_time, 0, 400);
+                                   slider_row("Reaction Time (ms)", group.triggerbot_reaction_time, 0, 1000);
                                }
                                else
                                {
@@ -103,4 +101,4 @@ void menu_t::draw_triggerbot()
     }
     end_combat_page();
 }
-} // namespace ui
+}

@@ -20,6 +20,7 @@
 #include <unordered_map>
 #include <utility>
 #include <config/combat.hpp>
+#include <config/game_controls.hpp>
 #include <config/visuals.hpp>
 #include <render/draw.hpp>
 #include <vector>
@@ -104,8 +105,6 @@ public:
         m_viewport->Size = {virtual_max.x - virtual_min.x, virtual_max.y - virtual_min.y};
         m_viewport->WorkPos = work_min;
         m_viewport->WorkSize = {work_max.x - work_min.x, work_max.y - work_min.y};
-        // Begin()/BeginChild() derive rasterizer density from this field, so
-        // SetFontRasterizerDensity() alone would be overwritten immediately.
         m_viewport->FramebufferScale = {m_scale, m_scale};
         GImGui->DrawListSharedData.ClipRectFullscreen = {virtual_min.x, virtual_min.y, virtual_max.x, virtual_max.y};
         ImGui::SetFontRasterizerDensity(m_scale);
@@ -182,7 +181,8 @@ inline std::unordered_map<ImGuiID, std::array<char, 10>> g_color_hex{};
 
 inline std::unordered_map<ImGuiID, float> g_color_hues{};
 
-inline int* g_listening_key{};
+inline ImGuiID g_listening_key{};
+inline int g_listening_seen_frame{-1};
 
 inline int g_listening_start_frame{};
 
@@ -435,7 +435,7 @@ std::size_t utf8_decode(const char* begin, const char* end, unsigned int& out);
 void draw_section_title(ImDrawList* draw, ImVec2 position, float line_end_x, std::string_view title,
                         bool uppercase = false);
 
-void begin_row(const char* label, float control_width);
+void begin_row(const char* label, float control_width, const char* glyph = nullptr);
 
 void clipped_row_text(const std::string_view text, const ImVec4 color = k_text_muted);
 
@@ -522,8 +522,6 @@ void slider_row_impl(const char* label, value_t& value, value_t minimum, value_t
         drag.pixel_remainder = 0.0;
         if (drag.dragging)
         {
-            // A press on the track is an absolute seek; continued movement switches
-            // to the adaptive relative grid below.
             const auto fraction = std::clamp((ImGui::GetIO().MousePos.x - track_a.x) / track_width, 0.0f, 1.0f);
             assign(static_cast<double>(minimum) + fraction * range);
         }
@@ -552,8 +550,6 @@ void slider_row_impl(const char* label, value_t& value, value_t minimum, value_t
     {
         shown = target;
     }
-    // The thumb follows direct manipulation without easing. External config
-    // changes keep the existing soft transition.
     shown = active && drag.dragging ? target : approach(shown, target, 0.10f);
 
     auto* draw = ImGui::GetWindowDrawList();
@@ -624,7 +620,7 @@ void slider_percent_row(const char* label, float& value);
 
 void draw_checkmark(ImDrawList* draw, ImVec2 center, ImU32 color, float amount, float thickness = 1.7f);
 
-void draw_dropdown_chevron(ImDrawList* draw, ImVec2 center, ImU32 color, float open_amount);
+void draw_dropdown_chevron(ImDrawList* draw, ImVec2 center, ImU32 color);
 
 void select_row(const char* label, int& value, std::span<const char* const> options);
 
@@ -655,7 +651,10 @@ std::string key_name(int key);
 
 [[nodiscard]] int pressed_bind_key();
 
-void keybind_row(const char* label, int& value, bool keyboard_only = false, bool game_control = false);
+void keybind_row(const char* label, int& value, bool keyboard_only = false, bool game_control = false,
+                 const char* shared_with = nullptr);
+
+void reset_manual_binds_row(config::game_controls& controls);
 
 void color_picker_popup(render::draw::rgba& color, ImVec2 item_min, ImVec2 item_max, ImGuiID picker_id);
 
@@ -665,7 +664,7 @@ void humanizer_preview(int amount, int smoothing, const config::combat_profile::
 
 void settings_popup(ImVec2 anchor_min, ImVec2 anchor_max, int rows, callback_ref callback);
 
-void settings_popup_row(const char* label, int rows, callback_ref callback);
+void settings_popup_row(const char* label, int rows, callback_ref callback, const char* glyph = nullptr);
 
 void toggle_popup_row(const char* label, bool& value, int rows, callback_ref callback);
 
@@ -753,4 +752,4 @@ bool nav_button(const char* label, bool active, int icon);
 void begin_cards(const char* id);
 
 void end_cards();
-} // namespace ui::menu::detail
+}

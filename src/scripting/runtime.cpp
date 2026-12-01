@@ -65,8 +65,6 @@ std::string path_utf8(const std::filesystem::path& path)
     return {reinterpret_cast<const char*>(value.data()), value.size()};
 }
 
-// Paths handed to scripts end up in other programs (the web radar passes them to PowerShell), so they carry no
-// \\?\ prefix.
 std::string script_path_utf8(const std::filesystem::path& path)
 {
     return path_utf8(platform::windows::data_storage::plain_path(path));
@@ -124,9 +122,6 @@ std::string sanitize_id(std::string value)
     return value;
 }
 
-// Keys a script may press: the ones a game is played with. Refused: Windows, Alt and Escape (they reach the shell and
-// other programs), Enter (it sends chat and console lines), the console key, application, browser and media keys,
-// and Vesta's own menu and exit keys.
 [[nodiscard]] bool script_key_allowed(const std::uint16_t key) noexcept
 {
     if (config::is_lifecycle_key(key))
@@ -164,8 +159,6 @@ std::string sanitize_id(std::string value)
     }
 }
 
-// The CS2 window when it is in the foreground right now. Checked at the moment input is sent, not taken from the last
-// published frame: input sent after the focus moved would land in another program.
 [[nodiscard]] HWND game_foreground_window() noexcept
 {
     const auto game_process = game::bound_memory().process.process_id();
@@ -264,9 +257,6 @@ void push_json(lua_State* state, const json& value, int depth = 0)
     }
 }
 
-// A Lua value converted to JSON lives on the C++ heap, outside the script's Lua memory limit, so the conversion has
-// its own budget. It also bounds the walk: a table that refers to itself several times would otherwise be expanded
-// exponentially up to the depth limit.
 struct json_budget
 {
     std::size_t nodes{65536};
@@ -334,8 +324,6 @@ bool lua_to_json(lua_State* state, const int index, json& out, json_budget& budg
             lua_pushnil(state);
             while (lua_next(state, absolute) != 0)
             {
-                // Only real string keys: lua_tolstring would turn a number key into a string in place and break
-                // lua_next.
                 size_t key_length{};
                 if (lua_type(state, -2) != LUA_TSTRING)
                 {
@@ -434,7 +422,6 @@ json describe_json(const json& value, const int depth = 0)
 
 std::uint64_t projectile_id(const game::projectile_snapshot& projectile)
 {
-    // Stable opaque identity without exposing the entity pointer to scripts.
     const auto spawn = static_cast<std::uint64_t>(std::llround(static_cast<double>(projectile.spawn_time) * 1000.0));
     auto value = spawn ^ (static_cast<std::uint64_t>(projectile.thrower_handle) << 24) ^
                  (static_cast<std::uint64_t>(projectile.subtype) << 56);
@@ -477,7 +464,6 @@ const json* get_json_path(const json& root, std::string_view path)
     return current;
 }
 
-// Local player's name for scripts, re-read at most once a second and immediately when the controller changes.
 class local_name_reader
 {
 public:
@@ -510,7 +496,7 @@ private:
     clock::time_point m_next_refresh{};
 };
 
-} // namespace
+}
 
 struct runtime_t::implementation
 {
@@ -596,7 +582,7 @@ struct runtime_t::implementation
     std::mutex config_mutex{};
     std::vector<config_patch> config_patches{};
     std::atomic_bool initialized{};
-    std::uint32_t published_demand{}; // render thread only
+    std::uint32_t published_demand{};
     struct texture_entry
     {
         std::filesystem::path path{};
@@ -612,7 +598,6 @@ struct runtime_t::implementation
 
     void load_runtime_state();
     void save_runtime_state() const;
-    // False when too many patches are already waiting; they are applied on the render thread a few times a second.
     [[nodiscard]] bool queue_config(std::string path, json value)
     {
         std::scoped_lock lock(config_mutex);
@@ -773,8 +758,6 @@ void* runtime_t::implementation::script_instance::allocate(void* userdata, void*
                                                            const size_t new_size)
 {
     auto* script = static_cast<script_instance*>(userdata);
-    // Lua passes a type tag in `osize` for a brand-new allocation. It is not a
-    // byte count and must not be subtracted from the tracked heap.
     const auto previous_size = pointer ? old_size : 0u;
     if (new_size == 0)
     {
@@ -916,7 +899,7 @@ void runtime_t::implementation::script_instance::load_storage()
     const auto file = owner.data_root / std::filesystem::u8path(id) / L"store.json";
     std::ifstream stream(file);
     if (!stream)
-        return; // nothing stored yet
+        return;
     auto document = json::parse(stream, nullptr, false);
     if (document.is_discarded() || !document.is_object())
     {
@@ -999,12 +982,11 @@ bool runtime_t::implementation::script_instance::create_state()
     }
     *static_cast<script_instance**>(lua_getextraspace(lua)) = this;
 
-    const bool full_access = sandbox::trusted(path);
+    const auto verified_source = sandbox::verified_script_source(path);
+    const bool full_access = verified_source.has_value();
     trusted.store(full_access, std::memory_order_release);
     if (full_access)
     {
-        // Deliberately open only source-code libraries. package.loadlib and C searchers
-        // are removed below: a network/native DLL must never become part of vesta.exe.
         const luaL_Reg libraries[]{{LUA_GNAME, luaopen_base},          {LUA_LOADLIBNAME, luaopen_package},
                                    {LUA_COLIBNAME, luaopen_coroutine}, {LUA_TABLIBNAME, luaopen_table},
                                    {LUA_IOLIBNAME, luaopen_io},        {LUA_OSLIBNAME, luaopen_os},
@@ -1053,7 +1035,9 @@ bool runtime_t::implementation::script_instance::create_state()
     building_draw.clear();
 
     const auto file = path_utf8(path);
-    if (native_files::loadfile(lua, file.c_str(), "t") != LUA_OK)
+    const int status = verified_source ? native_files::load_text_buffer(lua, *verified_source, file.c_str())
+                                       : native_files::loadfile(lua, file.c_str(), "t");
+    if (status != LUA_OK)
     {
         const auto* message = lua_tostring(lua, -1);
         set_error(message ? message : "unable to load Lua source");
@@ -1158,7 +1142,6 @@ void runtime_t::implementation::script_instance::run(const std::stop_token stop)
         if (hot_reload.load(std::memory_order_relaxed) && now >= next_probe)
         {
             next_probe = now + k_reload_probe_period;
-            // A script that is momentarily locked or being replaced is simply probed again next period.
             std::error_code probe_error{};
             const auto current = std::filesystem::last_write_time(path, probe_error);
             if (!probe_error && current != write_time)
@@ -1662,7 +1645,7 @@ void push_radar_frame(lua_State* state, const runtime_t::implementation::frame& 
     lua_setfield(state, -2, "bomb");
 }
 
-} // namespace
+}
 
 void runtime_t::implementation::script_instance::dispatch_frame(const std::shared_ptr<const frame>& value)
 {
@@ -1901,7 +1884,7 @@ game::input_action parse_action(const std::string_view value)
     return game::input_action::count;
 }
 
-} // namespace
+}
 
 void runtime_t::implementation::script_instance::register_api()
 {
@@ -1949,7 +1932,6 @@ void runtime_t::implementation::script_instance::register_api()
     set_function(lua, "remove", api_storage_remove);
     lua_setfield(lua, -2, "storage");
 
-    // Launching a helper process and writing the clipboard are for the trusted web radar only.
     if (trusted.load(std::memory_order_acquire))
     {
         lua_createtable(lua, 0, 2);
@@ -2224,7 +2206,6 @@ int runtime_t::implementation::script_instance::api_radar_overview(lua_State* st
 {
     auto* script = self(state);
     const auto map_name = sanitize_id(luaL_checkstring(state, 1));
-    // One file name per map: a free-form name would let a script fill the disk with copies.
     const auto output_stem = "overview-" + map_name;
     const auto directory = script->owner.data_root / std::filesystem::path(wide_utf8(script->id));
     const auto value = radar_asset::export_overview(map_name, directory, output_stem);
@@ -2620,7 +2601,6 @@ runtime_t::implementation::script_instance* add_or_find_control(lua_State* state
     const auto* label = lua_isnoneornil(state, 2) ? id : luaL_checklstring(state, 2, &label_length);
     if (id_length > k_max_label_bytes)
         luaL_error(state, "UI control id is too long");
-    // The lock is never held across a Lua call that can raise an error.
     bool limit_reached{};
     {
         std::scoped_lock lock(script->controls_mutex);
@@ -2647,7 +2627,6 @@ runtime_t::implementation::script_instance* add_or_find_control(lua_State* state
     return script;
 }
 
-// Copy of the optional string argument at `index`, cut to `limit` bytes.
 std::string bounded_string(lua_State* state, const int index, const char* fallback, const std::size_t limit)
 {
     size_t length{};
@@ -2666,7 +2645,7 @@ runtime_t::implementation::draw_command& add_draw(lua_State* state, const runtim
     return result;
 }
 
-} // namespace
+}
 
 int runtime_t::implementation::script_instance::api_ui_text(lua_State* state)
 {
@@ -2989,8 +2968,6 @@ int runtime_t::implementation::script_instance::api_input_binding(lua_State* sta
     return 1;
 }
 
-// Script input reaches only CS2: the menu is closed, the game takes input, no chat line is being typed and the game
-// window is in the foreground at this moment.
 bool runtime_t::implementation::script_instance::input_allowed() const
 {
     if (provisional)
@@ -3005,7 +2982,6 @@ int runtime_t::implementation::script_instance::api_input_key(lua_State* state)
     auto* script = self(state);
     const auto key = static_cast<std::uint16_t>(std::clamp<lua_Integer>(luaL_checkinteger(state, 1), 1, 255));
     const auto pressed = lua_toboolean(state, 2) != 0;
-    // Releasing a key the script holds is always allowed; anything else needs a game key and the game in focus.
     const auto releasing_held = !pressed && script->held_keys.contains(key);
     if (script->provisional || (!releasing_held && (!script_key_allowed(key) || !script->input_allowed())))
     {
@@ -3058,7 +3034,6 @@ int runtime_t::implementation::script_instance::api_input_mouse_button(lua_State
     auto* script = self(state);
     const auto button = std::string_view(luaL_checkstring(state, 1));
     const auto pressed = lua_toboolean(state, 2) != 0;
-    // A click needs the pointer over the game window too: a click elsewhere would hand the focus to another program.
     const auto window = game_foreground_window();
     if (script->provisional || (pressed && (!script->input_allowed() || !window || !cursor_inside(window))))
     {
@@ -3093,7 +3068,7 @@ void runtime_t::implementation::load_runtime_state()
 {
     std::ifstream stream(state_path());
     if (!stream)
-        return; // first run: every script starts with its defaults
+        return;
     const auto document = json::parse(stream, nullptr, false);
     if (document.is_discarded() || !document.is_object())
     {
@@ -3203,7 +3178,7 @@ void materialize_texture(runtime_t::implementation::texture_entry& entry, ID3D11
     cleanup();
 }
 
-} // namespace
+}
 
 runtime_t::runtime_t()
     : m_impl(std::make_unique<implementation>())
@@ -3311,7 +3286,6 @@ void runtime_t::refresh()
                     std::filesystem::weakly_canonical(item.path() / entry_name));
                 const auto package_root =
                     platform::windows::data_storage::extended_path(std::filesystem::weakly_canonical(item.path()));
-                // The entry file stays inside its package: no absolute path, no way out through "..".
                 const auto inside = std::filesystem::relative(entry, package_root);
                 if (entry_name.is_absolute() || entry_name.has_root_name() || inside.empty() ||
                     inside.native().starts_with(L"..") || _wcsicmp(entry.extension().c_str(), L".lua") != 0 ||
@@ -3323,7 +3297,6 @@ void runtime_t::refresh()
             }
             catch (...)
             {
-                // A broken package is skipped; the other scripts still load.
                 diagnostics::process_log().warning("[lua] script package {} is skipped: {}",
                                                    path_utf8(item.path().filename()),
                                                    diagnostics::current_exception_message());
@@ -3348,7 +3321,6 @@ void runtime_t::refresh()
             script->description = descriptor.description;
             script->api_major = descriptor.api_version;
             script->path = descriptor.entry;
-            // Shown in the list before the first start; create_state checks the file again on every load.
             script->trusted.store(sandbox::trusted(script->path), std::memory_order_release);
             m_impl->instances.push_back(std::move(script));
         }
@@ -3432,7 +3404,7 @@ std::shared_ptr<runtime_t::implementation::script_instance> find_script(runtime_
     return found == runtime.instances.end() ? nullptr : *found;
 }
 
-} // namespace
+}
 
 void runtime_t::set_enabled(const std::string_view id, const bool enabled)
 {
@@ -3518,7 +3490,6 @@ bool runtime_t::remove(const std::string_view id)
     if (!script)
         return false;
     script->stop();
-    // A single-file script is its file; a package is the folder directly under the scripts folder.
     std::error_code error{};
     const auto scripts = std::filesystem::weakly_canonical(m_impl->scripts_root, error);
     const auto entry = std::filesystem::weakly_canonical(script->path, error);
@@ -3574,7 +3545,6 @@ void runtime_t::render(render::draw::draw_list& draw_list, const std::uint32_t w
 {
     if (!m_impl->initialized.load(std::memory_order_acquire))
         return;
-    // Nothing runs, nothing is collected: with no active script this is one lock and a scan of the list.
     bool any_active{};
     std::uint32_t demand{};
     bool config_requested{};
@@ -3744,4 +3714,4 @@ void runtime_t::render(render::draw::draw_list& draw_list, const std::uint32_t w
     }
 }
 
-} // namespace scripting
+}

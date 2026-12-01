@@ -21,9 +21,8 @@ using config::config_library;
 using outcome = config_library::outcome;
 
 constexpr float k_tile_height = 56.0f;
-constexpr float k_tile_gap = 8.0f;
+constexpr float k_tile_gap = 2.0f;
 
-// What the Configs page keeps between frames: the name being typed, the tile being renamed and the last result.
 struct page_state
 {
     char new_name[config::file::k_max_name_bytes + 1]{};
@@ -41,7 +40,6 @@ page_state g_page;
     return {reinterpret_cast<const char*>(encoded.data()), encoded.size()};
 }
 
-// A path as the user would type it: without the \\?\ prefix of long-path names.
 [[nodiscard]] std::string display_path(const std::filesystem::path& path)
 {
     return utf8(platform::windows::data_storage::plain_path(path));
@@ -60,7 +58,6 @@ page_state g_page;
     return text;
 }
 
-// The English key that tells what happened; failures name their reason.
 [[nodiscard]] const char* describe(const outcome result, const char* success)
 {
     if (result == outcome::done)
@@ -94,7 +91,7 @@ constexpr std::array<const char*, 3> k_header_labels{"Import", "Open folder", "C
 
 void header_actions()
 {
-    const auto has_folder = config::library().folder().has_value();
+    const auto has_folder = config::library().folder_available();
     ImGui::BeginDisabled(!has_folder);
     if (small_button("##import", glyph::import, k_header_labels[0]))
         bound_overlay().request_file(ui::overlay_t::file_request::import_config);
@@ -107,7 +104,6 @@ void header_actions()
         bound_overlay().request_file(ui::overlay_t::file_request::choose_config_folder);
 }
 
-// Under the name field: the result of the last save, import or folder change, otherwise the folder path.
 void status_line(const float width)
 {
     const auto& notice = config::library().last_notice();
@@ -121,21 +117,39 @@ void status_line(const float width)
                                 : config_library::describe(notice.result),
                             notice.result != outcome::done);
 
-    std::string text{};
-    ImVec4 color = k_text_muted;
-    if (g_page.result.visible_for({}))
+    const auto* label = render::localization::tr("Profile folder");
+    const auto& folder = config::library().folder();
+    const auto path = folder ? display_path(*folder) : std::string(render::localization::tr("No folder selected"));
+    const auto* feedback = g_page.result.visible_for({}) ? render::localization::tr(g_page.result.text) : "";
+    auto* draw = ImGui::GetWindowDrawList();
+    constexpr float band_height = 26.0f;
+    const auto pos = ImGui::GetCursorScreenPos();
+    const float right = pos.x + width;
+    const float text_y = pos.y + (band_height - ImGui::GetTextLineHeight()) * 0.5f;
+    const float path_x = pos.x + 34.0f + ImGui::CalcTextSize(label).x;
+    const float feedback_width = std::min(width * 0.38f, ImGui::CalcTextSize(feedback).x);
+    const float feedback_x = right - 8.0f - feedback_width;
+    const float path_right = std::max(path_x, feedback_x - (feedback_width > 0.0f ? 12.0f : 0.0f));
+    draw->AddRectFilled(pos, {right, pos.y + band_height}, packed(k_bg_base), 6.0f);
+    draw_glyph(draw, glyph::folder, {pos.x + 13.0f, pos.y + band_height * 0.5f}, packed(k_text_muted));
+    draw->AddText({pos.x + 26.0f, text_y}, packed(k_text_main), label);
+    draw->PushClipRect({path_x, pos.y}, {path_right, pos.y + band_height}, true);
+    draw->AddText({path_x, text_y}, packed(k_text_muted), path.c_str());
+    draw->PopClipRect();
+    if (feedback_width > 0.0f)
     {
-        text = render::localization::tr(g_page.result.text);
-        color = g_page.result.color();
+        draw->PushClipRect({feedback_x, pos.y}, {right - 8.0f, pos.y + band_height}, true);
+        draw->AddText({feedback_x, text_y}, packed(g_page.result.color()), feedback);
+        draw->PopClipRect();
     }
-    else if (const auto& folder = config::library().folder())
-        text = display_path(*folder);
-    ImGui::PushStyleColor(ImGuiCol_Text, color);
-    ImGui::PushClipRect(ImGui::GetCursorScreenPos(),
-                        ImGui::GetCursorScreenPos() + ImVec2{width, ImGui::GetTextLineHeight()}, true);
-    ImGui::TextUnformatted(text.empty() ? " " : text.c_str());
-    ImGui::PopClipRect();
-    ImGui::PopStyleColor();
+    ImGui::Dummy({width, band_height});
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+    {
+        if (feedback_width > 0.0f && ImGui::GetMousePos().x >= feedback_x)
+            ImGui::SetTooltip("%s", feedback);
+        else if (ImGui::CalcTextSize(path.c_str()).x > path_right - path_x)
+            ImGui::SetTooltip("%s", path.c_str());
+    }
 }
 
 void empty_state(const char* message, const bool offer_folder)
@@ -144,7 +158,7 @@ void empty_state(const char* message, const bool offer_folder)
     const auto* text = render::localization::tr(message);
     const auto size = ImGui::CalcTextSize(text);
     const auto top = std::max(0.0f, avail.y * 0.38f);
-    ImGui::SetCursorPos({(avail.x - size.x) * 0.5f, top});
+    ImGui::SetCursorPos({std::max(0.0f, (avail.x - size.x) * 0.5f), top});
     ImGui::TextColored(k_text_muted, "%s", text);
     if (!offer_folder)
         return;
@@ -153,7 +167,6 @@ void empty_state(const char* message, const bool offer_folder)
         bound_overlay().request_file(ui::overlay_t::file_request::choose_config_folder);
 }
 
-// One saved config. Returns true when the list changed and must not be drawn further this frame.
 bool config_tile(const config::library_entry& entry, const float width)
 {
     auto& library = config::library();
@@ -171,7 +184,6 @@ bool config_tile(const config::library_entry& entry, const float width)
     const auto renaming = !g_page.renaming.empty() && g_page.renaming == entry.path;
     bool changed = false;
 
-    // Actions from the right edge: the menu of everything else, then the main action.
     constexpr float button = 30.0f;
     float x = max.x - 12.0f - button;
     ImGui::SetCursorScreenPos({x, min.y + (k_tile_height - button) * 0.5f});
@@ -209,35 +221,48 @@ bool config_tile(const config::library_entry& entry, const float width)
     {
         x -= 8.0f + 96.0f;
         ImGui::SetCursorScreenPos({x, min.y + (k_tile_height - button) * 0.5f});
-        if (pill_button("##load", "Load", 96.0f, tone::accent))
+        if (pill_button("##load", "Load", 96.0f))
         {
             report(key, library.load(entry), "Loaded");
             changed = true;
         }
     }
 
-    // Name and subtitle, or the rename field.
     const auto text_x = min.x + 18.0f;
     const auto text_right = x - 10.0f;
     if (renaming && !changed)
     {
-        ImGui::SetCursorScreenPos({text_x - 4.0f, min.y + (k_tile_height - 32.0f) * 0.5f});
+        const float field_x = text_x - 4.0f;
+        ImGui::SetCursorScreenPos({field_x, min.y + 6.0f});
         if (g_page.focus_rename)
         {
             ImGui::SetKeyboardFocusHere();
             g_page.focus_rename = false;
         }
         const auto submitted = hint_input("##rename_input", "Name", g_page.rename_buffer, sizeof(g_page.rename_buffer),
-                                          std::max(120.0f, text_right - text_x), ImGuiInputTextFlags_AutoSelectAll);
+                                          std::max(1.0f, text_right - field_x), ImGuiInputTextFlags_AutoSelectAll);
         if (submitted)
         {
             const auto result = library.rename(entry, g_page.rename_buffer);
             report(result == outcome::done ? std::string{} : key, result, "Renamed");
-            g_page.renaming.clear();
-            changed = true;
+            if (result == outcome::done)
+            {
+                g_page.renaming.clear();
+                changed = true;
+            }
+            else
+                g_page.focus_rename = true;
         }
         else if (ImGui::IsItemDeactivated() || ImGui::IsKeyPressed(ImGuiKey_Escape))
             g_page.renaming.clear();
+
+        if (!changed && g_page.result.visible_for(key) && g_page.result.failed)
+        {
+            draw->PushClipRect({field_x, min.y}, {text_right, max.y}, true);
+            draw->AddText({field_x, min.y + 38.0f}, packed(g_page.result.color()),
+                          render::localization::tr(g_page.result.text));
+            draw->PopClipRect();
+        }
     }
     else
     {
@@ -278,20 +303,21 @@ bool config_tile(const config::library_entry& entry, const float width)
 void config_list(const float width)
 {
     auto& library = config::library();
-    library.refresh();
+    library_list_heading("Saved profiles", library.entries().size());
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0, 0, 0, 0});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 4.0f);
     ImGui::BeginChild("##config_list", {width, std::max(80.0f, ImGui::GetContentRegionAvail().y)}, false);
-    const auto tile_width = width - (ImGui::GetScrollMaxY() > 0.0f ? 10.0f : 0.0f);
+    const auto tile_width = ImGui::GetContentRegionAvail().x;
 
     if (!library.folder())
         empty_state("No folder selected", true);
+    else if (!library.folder_available())
+        empty_state("Folder unavailable", true);
     else if (library.entries().empty())
         empty_state("No configs yet", false);
     else
     {
-        // A copy: an operation on a tile rescans the folder and replaces the entries.
         const auto entries = library.entries();
         for (const auto& entry : entries)
         {
@@ -307,23 +333,27 @@ void config_list(const float width)
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
 }
-} // namespace
+}
 
 void draw_config_library()
 {
-    wide_card(
-        "config_library", "CONFIGS",
+    config::library().refresh();
+    library_workspace(
+        "config_library", "Configs", "Save, load and organise profiles", glyph::folder,
         [&]
         {
             const auto width = ImGui::GetContentRegionAvail().x;
             constexpr float save_width = 110.0f;
-            const auto has_folder = config::library().folder().has_value();
+            const auto has_folder = config::library().folder_available();
+            ImGui::BeginDisabled(!has_folder);
             if (hint_input("##new_config", "New config", g_page.new_name, sizeof(g_page.new_name),
-                           width - save_width - 8.0f))
+                           width - save_width - 8.0f) && g_page.new_name[0] != '\0')
                 save_new();
+            ImGui::EndDisabled();
             ImGui::SameLine(0.0f, 8.0f);
-            ImGui::BeginDisabled(!has_folder || g_page.new_name[0] == '\0');
-            if (pill_button("##save_new", "Save", save_width, tone::accent, 32.0f))
+            const bool can_save = has_folder && g_page.new_name[0] != '\0';
+            ImGui::BeginDisabled(!can_save);
+            if (pill_button("##save_new", "Save", save_width, can_save ? tone::accent : tone::normal, 32.0f))
                 save_new();
             ImGui::EndDisabled();
             ImGui::Dummy({0.0f, 2.0f});
@@ -333,4 +363,4 @@ void draw_config_library()
         },
         header_width(), [] { header_actions(); });
 }
-} // namespace ui::menu::detail
+}

@@ -4,8 +4,6 @@
 
 namespace ui::hud
 {
-// The overlay's HUD panels (watermark, spectators, event log, notices, binds, bomb). Each can be dragged while the
-// menu is open (`interactive`); their positions are saved in the configuration. Render thread only.
 class panels
 {
 public:
@@ -22,8 +20,7 @@ public:
     void draw_bomb_info(bool interactive);
 
 private:
-    // Samplers, drag state and animation kept between frames.
     struct state;
     std::unique_ptr<state> m_state;
 };
-} // namespace ui::hud
+}

@@ -90,4 +90,4 @@ std::string current_exception_message() noexcept
     }
 }
 
-} // namespace diagnostics
+}

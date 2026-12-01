@@ -9,11 +9,6 @@
 namespace diagnostics
 {
 
-// Developer-facing diagnostics.
-//
-// Console builds (VESTA_ENABLE_CONSOLE) print every message. In every build, warnings are also recorded in the process
-// journal as diagnostic.warning with code_domain::message: the code is the FNV-1a identity of the format pattern, so
-// the journal names the call site without carrying any message text. Console lines end with the same code.
 class logger
 {
 public:
@@ -38,7 +33,6 @@ public:
         print(message_level::warning, pattern, std::forward<args_t>(args)...);
     }
 
-    // The journal code a message with this format pattern is recorded under.
     [[nodiscard]] static std::uint32_t message_code(std::string_view pattern) noexcept;
 
 private:
@@ -64,10 +58,8 @@ private:
     void* m_output{};
 };
 
-// The process-wide sink for code that has no injected one (configuration, assets, scripting).
 [[nodiscard]] const logger& process_log() noexcept;
 
-// What the exception currently being handled says about itself; call only inside a catch block.
 [[nodiscard]] std::string current_exception_message() noexcept;
 
-} // namespace diagnostics
+}

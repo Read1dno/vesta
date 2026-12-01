@@ -83,7 +83,6 @@ private:
     if (size <= 0 || capacity < size || capacity > 4096 || allocated <= 0 || allocated > capacity ||
         !game::is_user_pointer(nodes))
         return std::nullopt;
-    // One snapshot replaces a process read for every tree node and every pellet.
     static thread_local std::vector<std::byte> entries;
     entries.resize(static_cast<std::size_t>(allocated) * 32);
     if (!game::bound_memory().process.copy(nodes, entries.data(), entries.size()))
@@ -110,7 +109,7 @@ private:
     return std::nullopt;
 }
 
-} // namespace detail
+}
 
 ballistics_t::context ballistics_t::shot_ctx(float fire_time, std::uintptr_t weapon, float post_shot_time) const
 {
@@ -290,8 +289,6 @@ void ballistics_t::tick()
     read_required(ctx.weapon + SCHEMA("C_CSWeaponBase", "m_bInReload"_id), ctx.is_reloading);
 
     ctx.current_time = sample_time;
-    // CGlobalVarsBase::tickcount and the interpolation fraction used by
-    // BacktrackLocalPlayer's firing timestamp (client+0xA56230).
     ctx.global_tick = sample_tick;
     ctx.global_tick_fraction = sample_fraction;
 
@@ -309,7 +306,6 @@ void ballistics_t::tick()
                   ctx.next_secondary_attack_ratio);
     read_required(ctx.weapon + SCHEMA("C_CSWeaponBase", "m_flWatTickOffset"_id), ctx.wat_tick_offset);
 
-    // Pre-shot player state for accurate inaccuracy recalculation
     read_required(local_pawn + SCHEMA("C_BaseEntity", "m_vecAbsVelocity"_id), ctx.velocity);
     ctx.velocity_length = ctx.velocity.length_2d();
     read_required(local_pawn + SCHEMA("C_BaseEntity", "m_hGroundEntity"_id), ctx.ground_entity);
@@ -382,7 +378,6 @@ float ballistics_t::estimate_hit_probability(const foundation::vec3& eye_pos, co
                                              const game::player_snapshot& target,
                                              const game::skeleton_reader::data& bones, int hitbox_parts) const
 {
-    // A copy under the context lock: other threads (seed trigger, aim) publish a new context concurrently.
     const auto ctx = this->ctx();
     const auto total_spread = ctx.spread + ctx.inaccuracy;
 
@@ -420,7 +415,6 @@ float ballistics_t::estimate_hit_probability(const foundation::vec3& eye_pos, co
             continue;
         }
 
-        // mins/maxs are the two capsule axis points in bone space.
         const auto placed = game::place_hitbox(bones.bones[hb.bone], hb);
         capsules[capsule_count++] = {placed.start, placed.end, placed.radius};
     }
@@ -440,8 +434,6 @@ float ballistics_t::estimate_hit_probability(const foundation::vec3& eye_pos, co
     {
         const auto spread = sample_spread_offset(seed, ctx.inaccuracy, ctx.spread, ctx.recoil_index, ctx.item_def_idx,
                                                  ctx.fire_mode, ctx.num_bullets, 0, ctx.pattern_seed);
-        // See the note in legit.cpp: the horizontal term is added, not subtracted.
-        // Verified against the client's own impact queue, not from a decompile.
         const auto direction = (forward + right * spread.x + up * spread.y).normalized();
 
         for (int i = 0; i < capsule_count; ++i)
@@ -632,4 +624,4 @@ bool ballistics_t::ray_hits_capsule(const foundation::vec3& origin, const founda
     return foundation::ray_capsule_entry(origin, ray, start, end, radius, distance);
 }
 
-} // namespace simulation
+}

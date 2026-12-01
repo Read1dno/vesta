@@ -125,7 +125,6 @@ struct channel
 };
 channel& output()
 {
-    // Deliberately never destroyed: the writer thread may still use it during static destruction.
     static auto* value = new channel;
     return *value;
 }
@@ -149,7 +148,6 @@ bool enqueue(const Value& value, std::uint64_t cycle_id = 0, std::int64_t at = 0
         queue.dropped_busy.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
-    // The writer closes admission under this same lock before its final drain.
     if (!queue.accepting.load(std::memory_order_relaxed))
     {
         queue.dropped_busy.fetch_add(1, std::memory_order_relaxed);
@@ -646,7 +644,7 @@ void writer_main() noexcept
     }
     queue.writer_running.store(false);
 }
-} // namespace
+}
 
 decision_scope::decision_scope(decision_reason value, bool active) noexcept
     : reason(value)
@@ -721,7 +719,6 @@ void initialize()
                            queue.frequency = frequency.QuadPart;
                            queue.pid = GetCurrentProcessId();
                            queue.started_qpc = qpc_now();
-                           // Resolve the existing receipt probe once, never on the input path.
                            (void)game::compatibility::shot_punch_offset();
                            queue.accepting.store(true);
                            queue.writer = std::thread(writer_main);
@@ -872,4 +869,4 @@ void consumed(std::uintptr_t pawn, int observed_tick, int shots)
     }
     enqueue(value, saved.cycle_id, at);
 }
-} // namespace simulation::shot_trace
+}

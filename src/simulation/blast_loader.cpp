@@ -50,7 +50,7 @@ static bool valid_site(const blast_model::site_info& site)
            extent.z < 8192.0f && site.scale > 64.0f && site.scale < 100000.0f;
 }
 
-} // namespace detail_bd_runtime
+}
 
 void blast_model::parse(std::stop_token stop)
 {
@@ -68,7 +68,6 @@ void blast_model::parse(std::stop_token stop)
         return;
     }
 
-    // This LEA targets the persistent object filled by the game's KV3 parser.
     const auto object = game::bound_memory().process.decode_rip(signature + 3);
     const auto slot_count = game::bound_memory().process.load<std::uint32_t>(object + 0x0c) & 0x7fffffffu;
     const auto entries_address = game::bound_memory().process.load<std::uintptr_t>(object + 0x10);
@@ -261,4 +260,4 @@ void blast_model::parse(std::stop_token stop)
         point_count, site_count, slot_count, page_reads, vertical_overflow, elapsed);
 }
 
-} // namespace simulation
+}

@@ -15,7 +15,7 @@ struct alignas(16) transform_record
     foundation::rotation orientation{};
 };
 static_assert(sizeof(transform_record) == 32);
-} // namespace
+}
 
 bool skeleton_reader::data::is_valid() const
 {
@@ -43,14 +43,9 @@ skeleton_reader::data skeleton_reader::get(std::uintptr_t bone_cache) const
     std::array<transform_record, 128> source{};
     static_assert(sizeof(source) == 4096);
     std::size_t bones_read = source.size();
-    // One retry first: a read that fails once is usually a transient race, and accepting a partial skeleton for
-    // it would put zero-position bones into aim and seed decisions.
     if (!game::bound_memory().process.copy(bone_cache, source.data(), sizeof(source)) &&
         !game::bound_memory().process.copy(bone_cache, source.data(), sizeof(source)))
     {
-        // A custom model with few bones can end its cache before 128 transforms: read what exists, 16 bones
-        // at a time, instead of dropping the player. At least the root bone is required, and `count` tells
-        // consumers which bones are real.
         constexpr std::size_t step = 16;
         std::size_t read{};
         for (; read < source.size(); read += step)
@@ -64,9 +59,6 @@ skeleton_reader::data skeleton_reader::get(std::uintptr_t bone_cache) const
     }
 
     data snapshot{};
-    // The scale is 1 for every bone except under the big head mutator (head_0 and the eyes). A slot that is not a
-    // real transform (past the model's bones, a cache being rebuilt) reads as 1, never 0 or a huge value that
-    // would collapse or blow up hitboxes.
     std::transform(source.begin(), source.end(), snapshot.bones.begin(),
                    [](const transform_record& value)
                    {
@@ -79,4 +71,4 @@ skeleton_reader::data skeleton_reader::get(std::uintptr_t bone_cache) const
     return snapshot;
 }
 
-} // namespace game
+}

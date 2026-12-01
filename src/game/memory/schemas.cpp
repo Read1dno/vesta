@@ -105,7 +105,7 @@ struct hash_walk_stats
     return name == "client.dll" || name == "client";
 }
 
-} // namespace
+}
 
 bool field_catalog::initialize(const memory_services& services)
 {
@@ -243,4 +243,4 @@ std::int32_t field_catalog::lookup(const char* class_name, std::uint32_t field_i
     return 0;
 }
 
-} // namespace game
+}

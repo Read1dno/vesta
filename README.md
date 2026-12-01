@@ -32,15 +32,21 @@ restart Vesta.
 ## Important
 
 > [!CAUTION]
-> **Lua scripts.** Scripts run in a sandbox without file, process or network
-> access; only the bundled Vesta Web Radar, verified by its SHA-256, runs outside
-> it. A script can still change your settings and press game keys while CS2 is in
-> focus, so run only scripts you trust. Vetted scripts are published in this repository and on the Vesta website.
+> **Lua scripts.** Do not download or run scripts from unverified sources.
+> Reviewed Vesta scripts are published only in this repository. The sandbox
+> limits what scripts can do, but it does not guarantee their safety. Run only
+> scripts you wrote yourself or downloaded from the official repository.
+
+> [!IMPORTANT]
+> **Display mode.** The exclusive-fullscreen overlay uses `CreateWindowInBand`
+> on supported systems running Windows 11 or later. On Windows 10, use
+> **Fullscreen Windowed** (borderless) or **Windowed** mode.
 
 > [!TIP]
 > **Performance.** An external overlay shares CPU and GPU resources with the
-> game. If ESP appears delayed or the overlay FPS is low, select the **Fullscreen**
-> render mode and set model, texture, shader, and particle detail to Low in CS2.
+> game. If ESP appears delayed or the overlay FPS is low, set model, texture,
+> shader, and particle detail to **Low** in CS2. On Windows 11, you can also
+> try **Fullscreen** if the exclusive-fullscreen overlay works on your system.
 
 > [!WARNING]
 > **VACnet / VAC Live — 9 October 2026.** Valve's servers appear to be running a

@@ -8,8 +8,6 @@
 namespace foundation
 {
 
-// Watches the same object's representation, including padding, without hashing.
-// The owner serializes writes with update(); pointee changes are not observed.
 template<typename T>
 class object_watch
 {
@@ -31,4 +29,4 @@ private:
     std::array<std::byte, sizeof(T)> m_bytes{};
 };
 
-} // namespace foundation
+}

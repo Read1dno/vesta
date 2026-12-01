@@ -54,7 +54,6 @@ void read_vector(const assets::kv3::object* params, const char* name, float* out
     }
     else if (count == 2)
     {
-        // Stored as a float4 even when only xy is meaningful.
         if (value->as_float4(raw))
         {
             out[0] = raw[0];
@@ -63,7 +62,7 @@ void read_vector(const assets::kv3::object* params, const char* name, float* out
     }
 }
 
-} // namespace
+}
 
 material_data load_material(assets::vpk_archive& vpk, const std::string& archive_path)
 {
@@ -124,4 +123,4 @@ material_data load_material(assets::vpk_archive& vpk, const std::string& archive
     }
 }
 
-} // namespace features::chams
+}

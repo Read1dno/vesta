@@ -100,8 +100,6 @@ struct player_snapshot
     std::string display_name{};
     std::string model_path{};
     equipped_weapon_snapshot weapon{};
-    // Complete owned-weapon list is sampled with the immutable player snapshot.
-    // Local Lua dashboards consume it; the ESP hot path still uses weapon above.
     std::vector<std::string> loadout{};
     std::uint64_t steamid{};
     std::int32_t comp_rank{};
@@ -125,6 +123,7 @@ struct player_snapshot
     bool is_flashed{};
     bool is_visible{};
     bool is_spotted{};
+    bool team_spotted{};
     bool legit_visible{true};
     float legit_opacity{1.0f};
     hitbox_catalog::set hitboxes{};
@@ -167,12 +166,8 @@ struct projectile_snapshot
     float expire_time{};
 };
 
-// An active smoke cloud, shared by the aim/visibility checks, chams and No Smoke: an ellipsoid centred on the detonation
-// point, wider than high (the cloud spreads along the ground: 187 across, 145 up). The size is fixed: the voxel stream
-// flags (m_bSmokeVolumeDataReceived, m_nVoxelFrameDataSize) switch on and off many times a second while the volume
-// updates, so they do not change it.
-inline constexpr float k_smoke_zone_radius = 187.0f; // horizontal half-axis
-inline constexpr float k_smoke_zone_height = 145.0f; // vertical half-axis
+inline constexpr float k_smoke_zone_radius = 187.0f;
+inline constexpr float k_smoke_zone_height = 145.0f;
 
 struct smoke_zone
 {
@@ -180,7 +175,6 @@ struct smoke_zone
     float radius{k_smoke_zone_radius};
     float height{k_smoke_zone_height};
 
-    // A point in the space where the cloud is a sphere of `radius` around the origin.
     [[nodiscard]] foundation::vec3 squashed(const foundation::vec3& point) const noexcept
     {
         return {point.x - center.x, point.y - center.y, (point.z - center.z) * (radius / height)};
@@ -189,7 +183,6 @@ struct smoke_zone
     {
         return squashed(point).length_sqr() <= radius * radius;
     }
-    // Whether the segment from `start` to `end` passes through the cloud.
     [[nodiscard]] bool crosses(const foundation::vec3& start, const foundation::vec3& end) const noexcept
     {
         const auto a = squashed(start);
@@ -215,4 +208,4 @@ struct spectator_snapshot
     int mode{};
 };
 
-} // namespace game
+}

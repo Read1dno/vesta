@@ -9,4 +9,4 @@ namespace ui::menu
         return 0;
     return static_cast<int>(std::ceil((std::max(0.0f, height) + std::max(0.0f, spacing) + 8.0f) / row_height));
 }
-} // namespace ui::menu
+}

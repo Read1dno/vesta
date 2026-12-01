@@ -61,4 +61,4 @@ bool open_folder(const std::filesystem::path& folder) noexcept
         return false;
     }
 }
-} // namespace platform::windows
+}

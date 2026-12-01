@@ -1,33 +1,53 @@
-#include <stdafx.hpp>
 #include <platform/windows/user_settings.hpp>
+#include <platform/windows/storage.hpp>
 
+#include <windows.h>
 #include <shellapi.h>
+#include <cstdint>
+#include <fstream>
+#include <string>
 
 namespace platform::windows
 {
 namespace
 {
-constexpr const wchar_t* k_key = L"Software\\Vesta";
-constexpr const wchar_t* k_config_folder = L"ConfigFolder";
-constexpr DWORD k_max_path_chars = 32767;
-} // namespace
+constexpr std::size_t k_max_path_chars = 32767;
+constexpr std::size_t k_max_path_bytes = k_max_path_chars * 4;
+
+std::filesystem::path profile_folder_file()
+{
+    const auto& configs = runtime_storage::paths().configs;
+    return configs.empty() ? std::filesystem::path{} : configs / L"profile-folder.txt";
+}
+
+bool absolute_folder(const std::filesystem::path& folder)
+{
+    const auto& native = folder.native();
+    return native.size() <= k_max_path_chars && native.find(L'\0') == std::wstring::npos && folder.is_absolute();
+}
+}
 
 std::optional<std::filesystem::path> read_config_folder() noexcept
 {
     try
     {
-        DWORD bytes = 0;
-        if (::RegGetValueW(HKEY_CURRENT_USER, k_key, k_config_folder, RRF_RT_REG_SZ, nullptr, nullptr, &bytes) !=
-                ERROR_SUCCESS ||
-            bytes < sizeof(wchar_t) * 2 || bytes > (k_max_path_chars + 1) * sizeof(wchar_t))
+        const auto marker = profile_folder_file();
+        if (marker.empty())
             return std::nullopt;
-        std::wstring value(bytes / sizeof(wchar_t), L'\0');
-        if (::RegGetValueW(HKEY_CURRENT_USER, k_key, k_config_folder, RRF_RT_REG_SZ, nullptr, value.data(), &bytes) !=
-            ERROR_SUCCESS)
+
+        std::ifstream input(marker, std::ios::binary | std::ios::ate);
+        const auto length = input.tellg();
+        if (length <= 0 || static_cast<std::uint64_t>(length) > k_max_path_bytes)
             return std::nullopt;
-        value.resize(::wcsnlen(value.c_str(), value.size()));
-        std::filesystem::path folder{value};
-        if (!folder.is_absolute())
+        std::u8string value(static_cast<std::size_t>(length), u8'\0');
+        input.seekg(0);
+        if (!input.read(reinterpret_cast<char*>(value.data()), static_cast<std::streamsize>(value.size())) ||
+            input.peek() != std::char_traits<char>::eof() || input.bad() || value.find(u8'\0') != std::u8string::npos)
+            return std::nullopt;
+
+        auto folder = data_storage::extended_path(std::filesystem::path(value));
+        std::error_code error;
+        if (!absolute_folder(folder) || !std::filesystem::is_directory(folder, error))
             return std::nullopt;
         return folder;
     }
@@ -41,20 +61,13 @@ bool write_config_folder(const std::filesystem::path& folder) noexcept
 {
     try
     {
-        if (!folder.is_absolute())
+        const auto marker = profile_folder_file();
+        if (marker.empty() || !absolute_folder(folder))
             return false;
-        const auto& text = folder.native();
-        if (text.size() > k_max_path_chars)
+        const auto value = data_storage::plain_path(folder).u8string();
+        if (value.empty() || value.size() > k_max_path_bytes)
             return false;
-        HKEY key{};
-        if (::RegCreateKeyExW(HKEY_CURRENT_USER, k_key, 0, nullptr, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, nullptr,
-                              &key, nullptr) != ERROR_SUCCESS)
-            return false;
-        const auto result =
-            ::RegSetValueExW(key, k_config_folder, 0, REG_SZ, reinterpret_cast<const BYTE*>(text.c_str()),
-                             static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t)));
-        ::RegCloseKey(key);
-        return result == ERROR_SUCCESS;
+        return !write_file_atomically(marker, {reinterpret_cast<const char*>(value.data()), value.size()});
     }
     catch (...)
     {
@@ -66,7 +79,6 @@ std::error_code move_to_recycle_bin(const std::filesystem::path& path) noexcept
 {
     try
     {
-        // SHFileOperation takes a list terminated by two NULs.
         std::wstring from = std::filesystem::absolute(path).native();
         from.push_back(L'\0');
         SHFILEOPSTRUCTW operation{};
@@ -85,4 +97,4 @@ std::error_code move_to_recycle_bin(const std::filesystem::path& path) noexcept
         return std::make_error_code(std::errc::not_enough_memory);
     }
 }
-} // namespace platform::windows
+}

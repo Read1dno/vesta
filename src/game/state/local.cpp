@@ -11,7 +11,6 @@ namespace game
 {
 namespace
 {
-// Set once by bind(); the helpers below read the game through them.
 const memory_services* g_memory{};
 const address_catalog* g_addresses{};
 
@@ -36,7 +35,7 @@ struct pawn_candidate
                                    observer_services + SCHEMA("CPlayer_ObserverServices", "m_hObserverTarget"_id))
                              : 0u;
 }
-} // namespace
+}
 
 void local_state::bind(const memory_services& services, const address_catalog& addresses) noexcept
 {
@@ -71,7 +70,9 @@ local_pawn_binding resolve_local_pawn(std::uintptr_t controller)
         }
 
         const auto health = process.load<std::int32_t>(address + SCHEMA("C_BaseEntity", "m_iHealth"_id));
-        const auto team = process.load<std::int32_t>(address + SCHEMA("C_BaseEntity", "m_iTeamNum"_id));
+
+        const auto team_offset = SCHEMA("C_BaseEntity", "m_iTeamNum"_id);
+        const auto team = team_offset > 0 ? process.load<std::uint8_t>(address + team_offset) : 0;
         if (health < 0 || (team != 2 && team != 3) || candidate_count >= candidates.size())
         {
             return;
@@ -83,8 +84,6 @@ local_pawn_binding resolve_local_pawn(std::uintptr_t controller)
         process.load<std::uint32_t>(controller + SCHEMA("CCSPlayerController", "m_hPlayerPawn"_id));
     const auto base_handle = process.load<std::uint32_t>(controller + SCHEMA("CBasePlayerController", "m_hPawn"_id));
 
-    // m_hPawn follows the pawn controlled by the input owner on takeover-capable
-    // builds, while m_hPlayerPawn may continue to identify the dead human pawn.
     if (controlling_bot)
     {
         add_candidate(base_handle);
@@ -108,8 +107,6 @@ local_pawn_binding resolve_local_pawn(std::uintptr_t controller)
         add_candidate(process.load<std::uint32_t>(original_controller + SCHEMA("CBasePlayerController", "m_hPawn"_id)));
     }
 
-    // Source 2 briefly exposes the taken pawn as the observer target while the
-    // controller handles are changing. It is safe only in an actual takeover.
     if (controlling_bot)
         add_candidate(observer_target_handle(controller));
 
@@ -144,12 +141,6 @@ void local_state::update()
     const auto binding = resolve_local_pawn(controller_address);
     if (!binding)
         return reset();
-    {
-        const auto target = observer_target_handle(controller_address);
-        const auto spectated = target && target != 0xffffffffu ? entity_index().lookup(target) : 0;
-        // Controlling a bot exposes the taken pawn as the target too: that is the player's own body, not a spectate.
-        m_spectated_pawn.store(spectated != binding.pawn ? spectated : 0);
-    }
 
     const auto snapshot = config::get_runtime_snapshot();
     if (!snapshot)
@@ -208,8 +199,8 @@ void local_state::update()
                               : 0;
         if (target_handle && target_handle != 0xffffffffu)
             observer = entity_index().lookup(target_handle);
-        if (observer)
-            view_team = g_memory->process.load<std::int32_t>(observer + SCHEMA("C_BaseEntity", "m_iTeamNum"_id));
+        if (const auto offset = SCHEMA("C_BaseEntity", "m_iTeamNum"_id); observer && offset > 0)
+            view_team = g_memory->process.load<std::uint8_t>(observer + offset, static_cast<std::uint8_t>(team));
     }
 
     const auto game_type = variables().get<std::int32_t>(CONVAR("game_type"_id));
@@ -254,6 +245,7 @@ void local_state::publish(std::uintptr_t controller_address, std::uintptr_t pawn
     m_pawn.store(pawn_address, std::memory_order_relaxed);
     m_pawn_handle.store(pawn_handle, std::memory_order_relaxed);
     m_observer_pawn.store(observer, std::memory_order_relaxed);
+    m_spectated_pawn.store(alive_now ? 0 : observer, std::memory_order_relaxed);
     m_team.store(team, std::memory_order_relaxed);
     m_view_team.store(view_team, std::memory_order_relaxed);
     m_crosshair_id.store(crosshair, std::memory_order_relaxed);
@@ -279,4 +271,4 @@ void local_state::reset()
     publish(0, 0, 0, 0, 0, 0, 0, false, true, 0, 0, 0, 0, 0, 0.0f, 0.0f);
 }
 
-} // namespace game
+}

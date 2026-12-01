@@ -44,7 +44,6 @@ enum joint_id : std::uint32_t
     bone_max = 128
 };
 
-// Hit groups as the game reports them in damage events and uses in damage scaling.
 namespace hitgroup
 {
 inline constexpr int generic = 0;
@@ -56,7 +55,7 @@ inline constexpr int right_arm = 5;
 inline constexpr int left_leg = 6;
 inline constexpr int right_leg = 7;
 inline constexpr int neck = 8;
-} // namespace hitgroup
+}
 
 enum equipment_class : std::uint32_t
 {
@@ -100,4 +99,4 @@ enum input_button : std::uintptr_t
     in_lookatweapon = 1ULL << 35
 };
 
-} // namespace game::rules
+}

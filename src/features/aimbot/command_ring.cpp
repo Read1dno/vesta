@@ -9,7 +9,6 @@ namespace
 {
 constexpr std::uintptr_t k_slot_count{150};
 constexpr std::uintptr_t k_slot_size{152};
-// The counter sits immediately after the ring it belongs to, so this offset is structural rather than guessed.
 constexpr std::uintptr_t k_counter_offset{k_slot_count * k_slot_size};
 static_assert(k_counter_offset == 0x5910);
 
@@ -24,7 +23,6 @@ static_assert(k_counter_offset == 0x5910);
     return value;
 }
 
-// The newest command of a ring whose counter and slot agree; the slot may lag the counter by one.
 [[nodiscard]] bool validate_ring(const std::uintptr_t base, int& out_sequence)
 {
     if (!game::is_user_pointer(base))
@@ -45,7 +43,7 @@ static_assert(k_counter_offset == 0x5910);
     }
     return false;
 }
-} // namespace
+}
 
 bool command_ring_reader::fail(const std::chrono::steady_clock::time_point now)
 {
@@ -79,7 +77,6 @@ bool command_ring_reader::try_index(const std::uintptr_t array, const int index,
     view candidate{};
     if (!probe(array, index, now, candidate) || m_observed_changes[index] < 2)
         return false;
-    // A live ring ticks 64 times a second; going quiet for a quarter second means it stopped being ours.
     if (now - m_changed_at[index] > std::chrono::milliseconds(250))
         return false;
     out = candidate;
@@ -106,7 +103,6 @@ bool command_ring_reader::read(view& out)
         return true;
     }
 
-    // The cached ring went quiet: sample every candidate and follow the one that changed most recently.
     int freshest = -1;
     for (int index = 0; index < k_candidates; ++index)
     {
@@ -146,4 +142,4 @@ bool command_ring_reader::read_angles(foundation::vec3& out, int* out_sequence)
         *out_sequence = ring.sequence;
     return true;
 }
-} // namespace features::aimbot
+}

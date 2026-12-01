@@ -119,14 +119,11 @@ struct signature_byte
     return result;
 }
 
-// Code sections larger than this are not copied whole for a uniqueness scan.
 constexpr std::size_t k_max_section_bytes = 128 * 1024 * 1024;
-// An RTTI type descriptor starts with its vtable pointer and spare pointer before the decorated name.
 constexpr std::uintptr_t k_type_descriptor_name_offset = 0x10;
 
 constexpr auto k_no_match = std::numeric_limits<std::size_t>::max();
 
-// Offset of the first match of a wildcard pattern in bytes, or k_no_match.
 [[nodiscard]] std::size_t find_pattern(std::span<const std::byte> bytes,
                                        std::span<const signature_byte> pattern) noexcept
 {
@@ -191,7 +188,7 @@ template<typename matcher_t>
                          });
 }
 
-} // namespace
+}
 
 process_session::~process_session()
 {
@@ -469,4 +466,4 @@ std::uintptr_t process_session::locate_vtable_object(std::uintptr_t module, std:
     return table ? find_pointer(module, table, IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE) : 0;
 }
 
-} // namespace platform::windows
+}

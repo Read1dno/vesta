@@ -91,7 +91,7 @@ private:
     std::uint64_t m_child_cycles{};
 };
 
-// Where performance.jsonl is written; set once at start-up, before the first flush. Nothing is written until then.
+
 void set_output_directory(const std::filesystem::path& directory);
 void record_rpm(std::size_t bytes, bool succeeded, std::int64_t started) noexcept;
 [[nodiscard]] std::int64_t timestamp() noexcept;
@@ -116,7 +116,7 @@ inline void record_present() noexcept {}
 inline void record_counter(counter, std::uint64_t = 1) noexcept {}
 #endif
 
-} // namespace diagnostics::performance
+}
 
 #define VESTA_PERF_JOIN_INNER(a, b) a##b
 #define VESTA_PERF_JOIN(a, b) VESTA_PERF_JOIN_INNER(a, b)

@@ -27,7 +27,6 @@ namespace simulation::collision_detail
     }
     std::erase_if(hits, [=](const auto& h) { return h.distance < 0.0f || h.distance > ray_length; });
     result.had_contacts = !hits.empty();
-    // First contact per solid determines whether the ray starts inside it.
     std::ranges::sort(hits,
                       [](const auto& a, const auto& b)
                       {
@@ -99,7 +98,6 @@ namespace simulation::collision_detail
         {
             const auto start = start_inside ? 0.0f : contacts[anchor].distance;
             const auto end = contacts[current].distance;
-            // Native contact ordering closes sub-1/512 gaps before record construction.
             if (!material.empty() && start - material.back().end_distance <= 1.0f / 512.0f)
             {
                 material.back().last_contact = current;
@@ -150,4 +148,4 @@ namespace simulation::collision_detail
     return result;
 }
 
-} // namespace simulation::collision_detail
+}

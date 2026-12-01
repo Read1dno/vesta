@@ -20,17 +20,12 @@ public:
         {
             foundation::vec3 position{};
             foundation::rotation rotation{};
-            // Uniform scale of the bone's space, 1 normally. The big head mutator (casual) scales head_0 by the
-            // player's m_flBigHeadScale, and the eyes under it inherit it: the head mesh and the head hitbox grow
-            // or shrink around the bone, on the server as well.
             float scale{1.0f};
 
-            // A point given in the bone's own space (a hitbox capsule end, a remembered aim offset), in the world.
             [[nodiscard]] foundation::vec3 to_world(const foundation::vec3& local) const noexcept
             {
                 return position + rotation.apply(local * scale);
             }
-            // A world point in the bone's own space: the inverse of to_world().
             [[nodiscard]] foundation::vec3 to_local(const foundation::vec3& world) const noexcept
             {
                 const foundation::rotation inverse{-rotation.x, -rotation.y, -rotation.z, rotation.w};
@@ -39,7 +34,6 @@ public:
         };
 
         std::array<bone, 128> bones{};
-        // How many bones were really read: 128 normally, fewer only for a model whose bone cache ends early.
         std::uint16_t count{128};
 
         [[nodiscard]] bool covers(int bone) const { return bone >= 0 && bone < count; }
@@ -90,8 +84,6 @@ public:
         [[nodiscard]] const entry* end() const { return entries.data() + count; }
     };
 
-    // Hitbox geometry already read for scene nodes, reused while a node keeps the same model. Not thread-safe:
-    // every reading thread owns its own cache, so the per-tick readers never contend for a lock.
     class geometry_cache
     {
     public:
@@ -108,7 +100,6 @@ public:
         std::unordered_map<std::uintptr_t, node_geometry> m_nodes{};
     };
 
-    // Reads the hitboxes of a scene node; with a cache, a node whose model has not changed is served from it.
     [[nodiscard]] set query(std::uintptr_t game_scene_node, geometry_cache* cache = nullptr) const;
     [[nodiscard]] int hitgroup_from_hitbox(int hitbox) const;
     void remember(const set& snapshot);
@@ -118,12 +109,9 @@ private:
     set m_snapshot{};
     mutable std::shared_mutex m_snapshot_mutex{};
 
-    // Index of the pointer chain (scene node -> hitbox set) that last worked, -1 before the first success.
     mutable std::atomic<int> m_active_chain{-1};
 };
 
-// A hitbox capsule placed on its bone: both axis ends and the radius in world units. The bone's scale applies to
-// all three (a big head's hitbox is longer and wider, not only moved).
 struct world_capsule
 {
     foundation::vec3 start{};
@@ -139,4 +127,4 @@ struct world_capsule
     return {bone.to_world(hitbox.mins), bone.to_world(hitbox.maxs), hitbox.radius * bone.scale};
 }
 
-} // namespace game
+}

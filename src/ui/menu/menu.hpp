@@ -17,7 +17,6 @@ public:
     void close() noexcept { m_open.store(false, std::memory_order_release); }
     [[nodiscard]] bool is_open() const noexcept
     {
-        // The first-run guide is a window of its own and takes input like the menu does.
         return m_open.load(std::memory_order_acquire) || m_guide_visible.load(std::memory_order_acquire);
     }
 
@@ -47,15 +46,15 @@ private:
     float m_visual_editor_animation{};
     bool m_preview_orbiting{};
     int m_guide_step{};
-    const char* m_guide_message{};       // English key of a fixed message; translated when drawn
-    std::atomic<bool> m_guide_visible{}; // the guide window is on screen, including its fade-out
-    bool m_guide_open_pending{};         // the guide waits for the movement keys to be released
-    bool m_guide_front_pending{};        // raise the guide above the menu on its first frame
-    float m_guide_anim{};                // 0 hidden .. 1 fully shown
-    float m_guide_step_anim{1.0f};       // 1 once the content of the current step has settled
+    const char* m_guide_message{};
+    std::atomic<bool> m_guide_visible{};
+    bool m_guide_open_pending{};
+    bool m_guide_front_pending{};
+    float m_guide_anim{};
+    float m_guide_step_anim{1.0f};
     int m_guide_shown_step{};
     int m_guide_direction{1};
     float m_guide_dot[4]{1.0f, 0.0f, 0.0f, 0.0f};
     float m_guide_hover[2]{};
 };
-} // namespace ui
+}

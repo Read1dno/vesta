@@ -11,4 +11,4 @@ std::filesystem::path default_logs_directory()
         return {};
     return std::filesystem::path(buffer) / L"vesta" / L"logs";
 }
-} // namespace diagnostics
+}

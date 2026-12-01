@@ -14,6 +14,7 @@
 #include <platform/windows/input.hpp>
 #include <platform/windows/storage.hpp>
 #include <simulation/collision.hpp>
+#include <render/presentation.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -25,7 +26,7 @@ using namespace walk_detail;
 
 namespace
 {
-constexpr float k_reload_seconds = 2.6f; // most rifles and pistols; the check adds its own margin
+constexpr float k_reload_seconds = 2.6f;
 constexpr float k_eye = 64.0f;
 
 [[nodiscard]] std::filesystem::path recordings_folder(const std::string& map, const int team)
@@ -46,14 +47,13 @@ constexpr float k_eye = 64.0f;
         map.resize(dot);
     return map;
 }
-} // namespace
+}
 
-// Reason codes (journal walkbot.idle): 1 no navigation mesh, 2 game not focused or a Vesta/chat input open, 3 local
-// pawn not readable, 4 movement owned by Auto Stop or the lineup helper, 5 no route from here, 6 a game menu or
-// screen is open, 7 the player moves on their own, 8 recording, 9 fighting an enemy in sight.
 void walk_bot_t::note_idle(const std::uint32_t reason)
 {
-    if (m_idle_note.allow())
+    const auto changed = reason != m_idle_reason;
+    m_idle_reason = reason;
+    if (changed || m_idle_note.allow())
         diagnostics::emit(diagnostics::event::walkbot_idle, diagnostics::severity::information,
                           diagnostics::code_domain::mode, reason);
 }
@@ -62,8 +62,36 @@ namespace
 {
 using walk_settings = config::general_profile::walk_bot;
 
-// The preset slot for the mode being played: game_type/game_mode, with premier told apart from competitive by the mode
-// the match automation queued for.
+[[nodiscard]] std::optional<std::vector<buy_logic::slot>> read_buy_loadout(std::uintptr_t controller,
+                                                                            std::uint32_t* failure = nullptr,
+                                                                            std::vector<buy_logic::slot>* rows = nullptr)
+{
+    if (failure)
+        *failure = 0;
+    const auto& process = game::bound_memory().process;
+    const auto inventory_offset = SCHEMA("CCSPlayerController", "m_pInventoryServices"_id);
+    if (inventory_offset <= 0 || !controller)
+    {
+        if (failure)
+            *failure = 8;
+        return std::nullopt;
+    }
+    const auto inventory = process.load<std::uintptr_t>(controller + inventory_offset);
+    if (!inventory)
+    {
+        if (failure)
+            *failure = 9;
+        return std::nullopt;
+    }
+    return buy_logic::read(inventory,
+        {static_cast<std::uint32_t>(SCHEMA("CCSPlayerController_InventoryServices", "m_vecServerAuthoritativeWeaponSlots"_id)),
+         static_cast<std::uint32_t>(SCHEMA("ServerAuthoritativeWeaponSlot_t", "unClass"_id)),
+         static_cast<std::uint32_t>(SCHEMA("ServerAuthoritativeWeaponSlot_t", "unSlot"_id)),
+         static_cast<std::uint32_t>(SCHEMA("ServerAuthoritativeWeaponSlot_t", "unItemDefIdx"_id))},
+        [&process](auto address, auto* destination, auto size){ return process.copy(address,destination,size); },
+        failure, rows);
+ }
+
 [[nodiscard]] int buy_mode_now(const walk_settings& cfg)
 {
     const auto game_type = game::variables().get<std::int32_t>(CONVAR("game_type"_id));
@@ -85,34 +113,186 @@ using walk_settings = config::general_profile::walk_bot;
     const auto& own = cfg.buy_presets[static_cast<std::size_t>(mode)];
     return mode != walk_settings::buy_default && own.custom ? own : cfg.buy_presets[walk_settings::buy_default];
 }
-} // namespace
+}
 
-bool walk_bot_t::buy_holds_movement(const player_state& player) const
+void walk_bot_t::cancel_dm_buy()
 {
+    if (m_dm_request) match_flow().request_spawn_purchase(0);
+    m_dm_request = 0;
+    m_dm_definition = m_dm_menu_key = 0;
+    m_dm_reported_confirmation = false;
+    m_dm_phase = walk_logic::dm_buy_phase::done;
+}
+
+void walk_bot_t::arm_dm_buy(const clock::time_point now, const bool after_match_reset)
+{
+    cancel_dm_buy();
+    release_keys();
+    m_dm_after_match_reset = after_match_reset;
+    ++m_dm_epoch;
+    m_dm_armed_at = m_dm_phase_at = now;
+    m_dm_phase = walk_logic::dm_buy_phase::settle;
+}
+
+bool walk_bot_t::dm_auto_buy(const player_state& player, const clock::time_point now, bool focused)
+{
+    using enum walk_logic::dm_buy_phase;
+    using action = walk_logic::dm_buy_action;
+    using ms = std::chrono::milliseconds;
     const auto snapshot = config::get_runtime_snapshot();
     const auto& cfg = snapshot->general.m_walk_bot;
     if (!cfg.auto_buy || buy_mode_now(cfg) != walk_settings::buy_deathmatch)
+    {
+        m_dm_reset_watch = {};
+        if (m_dm_phase != settle) cancel_dm_buy();
         return false;
-    // Keys still to type, or this life undecided while the buy window is open.
-    return !m_buy_queue.empty() || m_tapped_key != 0 ||
-           (m_bought_life != m_life &&
-            walk_logic::deathmatch_should_buy(player.immune, player.moved, player.has_main_weapon));
+    }
+    const auto state = read_game_rules();
+    const auto event = m_dm_reset_watch.sample(
+        state.warmup_known ? std::optional{state.warmup} : std::nullopt,
+        state.round_start_known ? std::optional{state.round_start} : std::nullopt,
+        player.immune && !player.moved, player.active_pistol && !player.has_main_weapon, m_dm_phase == done);
+    if (event != walk_logic::dm_reset_event::none)
+    {
+        arm_dm_buy(now, event == walk_logic::dm_reset_event::match_started);
+        diagnostics::emit(diagnostics::event::walkbot_buy, diagnostics::severity::information,
+                          diagnostics::code_domain::mode, m_dm_after_match_reset ? 325u : 326u);
+    }
+    if (m_dm_phase == done) return false;
+    const auto& gateway = platform::windows::bound_input();
+    const auto user_moving = [&] {
+        for (const auto* control : {&m_forward, &m_back, &m_left, &m_right, &m_duck, &m_jump})
+            if (!control->pressed && control->binding.device == game::input_device::keyboard &&
+                control->binding.virtual_key && gateway.physical_key_down(control->binding.virtual_key))
+                return true;
+        return false;
+    };
+    const auto screen = match_flow().observed_screen();
+    const bool authorized = focused && !match_flow().holds_input() && !user_moving() &&
+                            (screen == ui_session::screen::gameplay || screen == ui_session::screen::unknown);
+
+    if (m_dm_phase == settle && !m_dm_definition)
+    {
+        const auto& preset = buy_preset_for(cfg, walk_settings::buy_deathmatch);
+        std::array<walk_logic::buy_entry, walk_settings::k_buy_items> entries{};
+        const auto used = static_cast<std::size_t>(std::clamp(preset.count, 0, walk_settings::k_buy_items));
+        for (std::size_t i = 0; i < used; ++i)
+        {
+            const auto& entry = preset.items[i];
+            if (entry.weapon <= 0 || entry.weapon >= walk_settings::k_buy_weapon_count) continue;
+            entries[i] = {entry.enabled, buy_logic::weapons[entry.weapon].definition, entry.side,
+                          entry.money_rule, entry.money};
+        }
+        const auto item = walk_logic::dm_spawn_item(std::span{entries.data(), used}, player.team, preset.random_one,
+                                                     std::uniform_real_distribution<float>(0.f, 1.f)(m_random));
+        if (item) m_dm_definition = item->definition;
+        const auto key = snapshot->general.m_game_controls.buy_menu;
+        if (key > 0 && key < 256) m_dm_menu_key = static_cast<std::uint16_t>(key);
+    }
+
+    const walk_logic::dm_buy_observation seen{
+        .life_age = std::chrono::duration_cast<ms>(now - m_dm_armed_at),
+        .phase_age = std::chrono::duration_cast<ms>(now - m_dm_phase_at),
+        .configured = m_dm_definition != 0 && m_dm_menu_key != 0,
+        .authorized = authorized,
+        .immune = player.immune, .moved = player.moved, .main_weapon = player.has_main_weapon,
+        .closed_and_captured = ui_session::buy_can_open(player.buy_menu_open, player.cursor_captured),
+        .menu_open = player.buy_menu_open, .clicked = match_flow().spawn_purchase_clicked(m_dm_request),
+        .acquired = player.has_dm_selection, .after_match_reset = m_dm_after_match_reset,
+        .pistol_only = player.active_pistol && !player.has_main_weapon,
+    };
+    const auto next = walk_logic::next_dm_buy(m_dm_phase, seen);
+    const auto report = [](std::uint32_t code, bool success = false) {
+        diagnostics::emit(diagnostics::event::walkbot_buy,
+                          success ? diagnostics::severity::information : diagnostics::severity::warning,
+                          diagnostics::code_domain::mode, code);
+    };
+    const auto phase = [&](walk_logic::dm_buy_phase v) { m_dm_phase = v; m_dm_phase_at = now; };
+    if (m_dm_phase == verifying && !m_dm_reported_confirmation && (next == action::close || next == action::release))
+    {
+        report(seen.acquired ? 323u : 324u, seen.acquired);
+        m_dm_reported_confirmation = true;
+    }
+    switch (next)
+    {
+        case action::release:
+            if (m_dm_phase == opening && authorized) report(321u);
+            cancel_dm_buy();
+            return false;
+        case action::hold:
+            return true;
+        case action::open:
+            release_keys();
+            if (m_tapped_key || gateway.physical_key_down(m_dm_menu_key) ||
+                m_forward.pressed || m_back.pressed || m_left.pressed || m_right.pressed ||
+                m_duck.pressed || m_jump.pressed)
+                return true;
+            tap_key(m_dm_menu_key);
+            if (m_tapped_key == m_dm_menu_key)
+            {
+                phase(opening);
+                report(320u, true);
+            }
+            return true;
+        case action::target:
+            m_dm_request = (m_dm_epoch << 24) | (static_cast<std::uint64_t>(player.team) << 16) | m_dm_definition;
+            match_flow().request_spawn_purchase(m_dm_request);
+            phase(targeting);
+            return true;
+        case action::verify:
+            match_flow().request_spawn_purchase(0);
+            phase(verifying);
+            return true;
+        case action::close:
+
+            match_flow().request_spawn_purchase(0);
+            if (m_tapped_key || gateway.physical_key_down(m_dm_menu_key))
+            {
+                if (seen.life_age < ms{3000}) return true;
+                cancel_dm_buy();
+                return false;
+            }
+            if (m_dm_phase == targeting) report(322u);
+            tap_key(m_dm_menu_key);
+            phase(closing);
+            return true;
+    }
+    return false;
 }
 
-// In round modes once per round in the buy zone; in deathmatch right after a respawn without a main weapon, while the
-// protection lasts and before the first step (the walk bot stands still meanwhile). The items of the mode's preset
-// that apply to the side and the money are typed like a player would: the menu key, then (once the game reports the
-// menu open) each item's digits, then the menu key again.
 void walk_bot_t::auto_buy(const player_state& player, const clock::time_point now)
 {
     const auto snapshot = config::get_runtime_snapshot();
     const auto& cfg = snapshot->general.m_walk_bot;
+    const auto mode = buy_mode_now(cfg);
+    if (!cfg.auto_buy || mode == walk_settings::buy_deathmatch)
+    {
+        m_buy_queue.clear();
+        m_buy_waiting_menu = false;
+        return;
+    }
+    if (render::menu_open() || match_flow().holds_input())
+    {
+        if (!m_buy_queue.empty()) release_tapped_key(true);
+        m_buy_queue.clear();
+        m_buy_waiting_menu = false;
+        return;
+    }
     if (!m_buy_queue.empty())
     {
-        // Deathmatch takes the menu away once the protection ends or the player moved: the rest is pointless.
-        if (m_buy_deathmatch && (!player.immune || player.moved))
+        if (walk_logic::buy_attempt_expired(m_buy_started_at, now) || player.team != m_buy_team)
         {
             m_buy_queue.clear();
+            m_buy_waiting_menu = false;
+            release_tapped_key(true);
+            note_idle(12);
+            return;
+        }
+        if (!player.in_buy_zone)
+        {
+            m_buy_queue.clear();
+            m_buy_waiting_menu = false;
+            release_tapped_key(true);
             return;
         }
         if (m_buy_waiting_menu)
@@ -121,13 +301,16 @@ void walk_bot_t::auto_buy(const player_state& player, const clock::time_point no
             {
                 m_buy_waiting_menu = false;
                 m_next_buy_key = now + std::chrono::milliseconds(std::uniform_int_distribution<int>(
-                                           m_buy_deathmatch ? 110 : 180, m_buy_deathmatch ? 170 : 280)(m_random));
+                                           180, 280)(m_random));
             }
             else if (now - m_buy_first_key < std::chrono::milliseconds(1000))
                 return;
             else
             {
-                m_buy_queue.clear(); // the menu never opened: typing digits into the game would switch weapons
+                if (m_buy_note.allow())
+                    diagnostics::emit(diagnostics::event::walkbot_buy, diagnostics::severity::warning,
+                                      diagnostics::code_domain::mode, 200u);
+                m_buy_queue.clear();
                 m_buy_waiting_menu = false;
                 return;
             }
@@ -135,7 +318,55 @@ void walk_bot_t::auto_buy(const player_state& player, const clock::time_point no
         if (now < m_next_buy_key || m_tapped_key)
             return;
         const bool first = m_buy_first_key == clock::time_point{};
+
+        if (first ? !ui_session::buy_can_open(player.buy_menu_open, player.cursor_captured) : !player.buy_menu_open)
+        {
+            m_buy_queue.clear();
+            return;
+        }
+        if (m_buy_keys_sent > 0 && m_buy_queue.size() > 1)
+        {
+            const auto index = (m_buy_keys_sent - 1) / 2;
+            if (index >= m_buy_selected.size() ||
+                !walk_logic::buy_entry_applies(m_buy_selected[index], player.team, player.money))
+            {
+                m_buy_queue.clear();
+                if (player.buy_menu_open)
+                    tap_key(static_cast<std::uint16_t>(snapshot->general.m_game_controls.buy_menu));
+                return;
+            }
+        }
+        if (m_buy_keys_sent > 0 && m_buy_queue.size() > 1)
+        {
+            const auto index = (m_buy_keys_sent - 1) / 2;
+            std::uint32_t failure{};
+            const auto fresh = read_buy_loadout(player.controller, &failure);
+            const auto expected = buy_logic::resolve(m_buy_loadout, player.team, m_buy_selected[index].definition);
+            const auto actual = fresh ? buy_logic::resolve(*fresh, player.team, m_buy_selected[index].definition)
+                                      : std::nullopt;
+            if (!actual || !expected || *actual != *expected)
+            {
+                if (m_buy_note.allow())
+                    diagnostics::emit(diagnostics::event::walkbot_buy, diagnostics::severity::warning,
+                                      diagnostics::code_domain::mode, failure ? failure : 100u);
+                m_buy_queue.clear();
+                if (player.buy_menu_open)
+                    tap_key(static_cast<std::uint16_t>(snapshot->general.m_game_controls.buy_menu));
+                note_idle(10);
+                return;
+            }
+        }
         tap_key(m_buy_queue.front());
+        if (!m_tapped_key)
+            return;
+        if (first) ++m_buy_open_attempts;
+
+        if (ui_session::item_digit(m_buy_keys_sent, m_buy_queue.size()))
+        {
+            m_bought_round = m_buy_attempt_round;
+            m_bought_life_round = m_life;
+        }
+        ++m_buy_keys_sent;
         m_buy_queue.erase(m_buy_queue.begin());
         if (first)
         {
@@ -143,61 +374,110 @@ void walk_bot_t::auto_buy(const player_state& player, const clock::time_point no
             m_buy_waiting_menu = !player.buy_menu_open;
         }
         m_next_buy_key = now + std::chrono::milliseconds(std::uniform_int_distribution<int>(
-                                   m_buy_deathmatch ? 90 : 140, m_buy_deathmatch ? 150 : 240)(m_random));
+                                   140, 240)(m_random));
         return;
     }
-    if (!cfg.auto_buy)
+    if (!ui_session::buy_can_open(player.buy_menu_open, player.cursor_captured))
         return;
+    const auto round_rules = read_game_rules();
 
-    const auto mode = buy_mode_now(cfg);
-    const bool deathmatch = mode == walk_settings::buy_deathmatch;
-    if (deathmatch)
+    const auto round_id = round_rules.valid ? round_rules.rounds :
+                           m_buy_attempt_life == m_life ? m_buy_attempt_round : -1;
+    if (m_buy_attempt_life == m_life && m_buy_attempt_round == -1 && round_id >= 0)
     {
-        if (m_bought_life == m_life)
-            return; // decided for this life
-        if (!walk_logic::deathmatch_should_buy(player.immune, player.moved, player.has_main_weapon))
-        {
-            // Already armed (the game handed the gun out) or the window is gone: nothing this life. While the
-            // protection has not even started yet (the first ticks of a spawn), look again.
-            if (player.has_main_weapon || player.moved || now - m_spawned_at > std::chrono::milliseconds(400))
-                m_bought_life = m_life;
-            return;
-        }
-        if (now - m_spawned_at < std::chrono::milliseconds(60))
-            return;
-        m_bought_life = m_life;
+        m_buy_attempt_round = round_id;
+        if (m_bought_life_round == m_life) m_bought_round = round_id;
     }
-    else
+    if (m_buy_attempt_life != m_life || m_buy_attempt_round != round_id)
     {
-        const auto round = read_game_rules().rounds;
-        if (m_bought_round == round && m_bought_life_round == m_life)
-            return;
-        if (!player.in_buy_zone || now - m_spawned_at < std::chrono::milliseconds(500))
-            return;
-        m_bought_round = round;
-        m_bought_life_round = m_life; // once per round, and per life within it (warmup respawns)
+        m_buy_attempt_life = m_life;
+        m_buy_attempt_round = round_id;
+        m_buy_open_attempts = 0;
     }
+    if (m_buy_open_attempts >= 2) return;
+    if (m_bought_round == round_id && m_bought_life_round == m_life)
+        return;
+    if (!player.in_buy_zone || now - m_spawned_at < std::chrono::milliseconds(500))
+        return;
+    if (player.money < 0 || now < m_next_buy_key)
+        return;
+    m_next_buy_key = now + std::chrono::milliseconds(250);
+    std::uint32_t failure{};
+    std::vector<buy_logic::slot> rows;
+    const auto loadout = read_buy_loadout(player.controller, &failure, &rows);
+    if (!loadout)
+    {
+        if (m_buy_note.allow())
+            diagnostics::emit(diagnostics::event::walkbot_buy, diagnostics::severity::warning,
+                              diagnostics::code_domain::mode, failure);
+        note_idle(10);
+        return;
+    }
+    if (game::variables().get<bool>(CONVAR("cl_buywheel_nonumberpurchasing"_id)))
+    {
+        note_idle(11);
+        return;
+    }
+
     const auto& preset = buy_preset_for(cfg, mode);
     std::array<walk_logic::buy_entry, walk_settings::k_buy_items> entries{};
     const auto used = static_cast<std::size_t>(std::clamp(preset.count, 0, walk_settings::k_buy_items));
+    if (!used)
+    {
+
+        if (m_buy_note.allow())
+            diagnostics::emit(diagnostics::event::walkbot_buy, diagnostics::severity::warning,
+                              diagnostics::code_domain::mode, 300u);
+        return;
+    }
     for (std::size_t i = 0; i < used; ++i)
     {
         const auto& item = preset.items[i];
-        entries[i] = {item.enabled, std::string_view{item.code.data()}, item.side, item.money_rule, item.money};
+        if (item.weapon < 0 || item.weapon >= walk_settings::k_buy_weapon_count) continue;
+        const auto index = static_cast<std::size_t>(item.weapon);
+        entries[i] = {item.enabled, buy_logic::weapons[index].definition, item.side, item.money_rule, item.money};
     }
     m_buy_queue = walk_logic::buy_keys(
         std::span{entries.data(), used}, player.team, player.money, preset.random_one,
         std::uniform_real_distribution<float>(0.0f, 1.0f)(m_random),
-        static_cast<std::uint16_t>(std::clamp(snapshot->general.m_game_controls.buy_menu, 1, 255)));
-    m_buy_deathmatch = deathmatch;
+        static_cast<std::uint16_t>(std::clamp(snapshot->general.m_game_controls.buy_menu, 1, 255)), *loadout, &m_buy_selected);
+    m_buy_keys_sent = 0;
+    m_buy_started_at = now;
+    m_buy_team = player.team;
+    m_buy_loadout = *loadout;
+    if (m_buy_queue.empty() && m_buy_note.allow())
+    {
+        std::size_t applicable{};
+        std::size_t resolvable{};
+        for (std::size_t i = 0; i < used; ++i)
+            if (walk_logic::buy_entry_applies(entries[i], player.team, player.money))
+            {
+                ++applicable;
+                if (buy_logic::resolve(*loadout, player.team, entries[i].definition))
+                    ++resolvable;
+            }
+        const auto reason = !applicable ? 302u : !resolvable ? 303u : 301u;
+        diagnostics::emit(diagnostics::event::walkbot_buy, diagnostics::severity::warning,
+                          diagnostics::code_domain::mode, reason);
+        if (reason == 303u)
+            for (std::size_t i = 0; i < used; ++i)
+                if (walk_logic::buy_entry_applies(entries[i], player.team, player.money) &&
+                    !buy_logic::resolve(*loadout, player.team, entries[i].definition))
+                {
+                    diagnostics::emit(diagnostics::event::walkbot_buy, diagnostics::severity::warning,
+                                      diagnostics::code_domain::mode, 1000u + entries[i].definition);
+                    for (const auto& row : rows)
+                        if (row.team == player.team && row.definition == entries[i].definition)
+                            diagnostics::emit(diagnostics::event::walkbot_buy, diagnostics::severity::warning,
+                                              diagnostics::code_domain::mode, 2000u + row.position);
+                }
+    }
     m_buy_waiting_menu = false;
     m_buy_first_key = {};
     m_next_buy_key = now + std::chrono::milliseconds(std::uniform_int_distribution<int>(
-                               deathmatch ? 40 : 200, deathmatch ? 90 : 450)(m_random));
+                               200, 450)(m_random));
 }
 
-// Reload early (under half a magazine) but only when nobody can get a line of fire during the reload: every enemy is
-// assumed to keep its velocity, the player to keep walking the route.
 void walk_bot_t::auto_reload(const player_state& player, const path* route, const clock::time_point now)
 {
     const auto snapshot = config::get_runtime_snapshot();
@@ -205,7 +485,7 @@ void walk_bot_t::auto_reload(const player_state& player, const path* route, cons
         return;
     m_next_reload_check = now + std::chrono::milliseconds(200);
     if (!game::rules::is_firearm(game::local_player().weapon_type()))
-        return; // knife, grenades, the bomb, the taser...
+        return;
     const auto weapon = game::local_player().weapon();
     const auto data = game::local_player().weapon_vdata();
     if (!weapon || !data)
@@ -216,7 +496,7 @@ void walk_bot_t::auto_reload(const player_state& player, const path* route, cons
     if (!walk_logic::wants_reload(clip, max_clip))
         return;
     if (recent(features::aimbot::aim().view_engaged_ticks(), now, std::chrono::milliseconds(600)))
-        return; // in a fight
+        return;
 
     std::vector<walk_logic::threat> threats;
     if (const auto players = game::world().players())
@@ -235,7 +515,7 @@ void walk_bot_t::auto_reload(const player_state& player, const path* route, cons
     const auto visible = [&](const foundation::vec3& a, const foundation::vec3& b)
     {
         if (!world.valid())
-            return a.distance(b) < 1500.0f; // no geometry: only distance protects
+            return a.distance(b) < 1500.0f;
         return !world.trace_ray(a, b).hit;
     };
     if (!walk_logic::reload_window_safe(own_eye, threats, k_reload_seconds + 0.4f, visible))
@@ -253,14 +533,22 @@ void walk_bot_t::load_recordings(const std::string& map, const int team)
     m_recordings.clear();
     std::error_code error;
     const auto folder = recordings_folder(map, team);
-    for (const auto& entry : std::filesystem::directory_iterator(folder, error))
+    auto iterator = std::filesystem::directory_iterator(folder, error);
+    for (std::filesystem::directory_iterator end; !error && iterator != end; iterator.increment(error))
     {
-        if (!entry.is_regular_file() || entry.path().extension() != L".route")
+        const auto& entry = *iterator;
+        if (m_recordings.size() >= 64)
+            break;
+        if (!entry.is_regular_file(error) || entry.path().extension() != L".route")
+            continue;
+        const auto size = entry.file_size(error);
+        if (error || size == 0 || size > 16u * 1024u * 1024u)
             continue;
         std::ifstream in(entry.path(), std::ios::binary);
-        std::ostringstream text;
-        text << in.rdbuf();
-        if (auto parsed = walk_logic::parse_recording(text.str()))
+        std::string text(static_cast<std::size_t>(size), '\0');
+        if (!in.read(text.data(), static_cast<std::streamsize>(text.size())))
+            continue;
+        if (auto parsed = walk_logic::parse_recording(text); parsed && parsed->map == map && parsed->team == team)
             m_recordings.push_back(std::move(*parsed));
     }
     auto shown = std::make_shared<const std::vector<walk_logic::recording>>(m_recordings);
@@ -268,8 +556,6 @@ void walk_bot_t::load_recordings(const std::string& map, const int team)
     m_recordings_shown = std::move(shown);
 }
 
-// The record key starts and stops a recording of the player's own walk: position every 24 units and every change of
-// jump, crouch or use. Saved per map and team; the recorded-routes mode plays them back.
 void walk_bot_t::record(const player_state& player, const clock::time_point now)
 {
     const auto snapshot = config::get_runtime_snapshot();
@@ -328,4 +614,4 @@ void walk_bot_t::record(const player_state& player, const clock::time_point now)
     if (m_recording.points.empty() || walk_logic::should_record(m_recording.points.back(), next))
         m_recording.points.push_back(next);
 }
-} // namespace features::misc
+}

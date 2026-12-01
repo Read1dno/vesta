@@ -13,7 +13,6 @@ namespace
 std::atomic<overlay_t*> g_overlay{};
 std::atomic<menu_t*> g_menu{};
 
-// The UI as the layers below see it.
 class overlay_presentation final : public render::presentation
 {
 public:
@@ -25,7 +24,7 @@ public:
 };
 
 const overlay_presentation g_presentation{};
-} // namespace
+}
 
 void bind_presentation(overlay_t& overlay, menu_t& menu) noexcept
 {
@@ -47,4 +46,4 @@ menu_t& bound_menu() noexcept
     auto* bound = g_menu.load(std::memory_order_acquire);
     return bound ? *bound : closed;
 }
-} // namespace ui
+}

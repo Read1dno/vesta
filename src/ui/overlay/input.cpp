@@ -152,7 +152,7 @@ ImGuiKey map_virtual_key(const int key)
            (key >= VK_OEM_1 && key <= VK_OEM_3) || (key >= VK_OEM_4 && key <= VK_OEM_7) || key == VK_OEM_PLUS ||
            key == VK_OEM_COMMA || key == VK_OEM_MINUS || key == VK_OEM_PERIOD;
 }
-} // namespace
+}
 
 ImGuiKey key_from_virtual_key(const int key)
 {
@@ -237,8 +237,6 @@ void input_router::pump_imgui(const int origin_x, const int origin_y, const bool
         }
         else if (pressed && !down)
         {
-            // Preserve a complete click that occurred between two render frames.
-            // ImGui's trickle queue delivers the down/up pair in order.
             io.AddMouseButtonEvent(button, true);
             io.AddMouseButtonEvent(button, false);
         }
@@ -302,6 +300,8 @@ LRESULT CALLBACK input_router::keyboard_proc(const int code, const WPARAM messag
     const bool capture = router->m_capture.load(std::memory_order_relaxed) &&
                          router->m_capture_foreground.load(std::memory_order_relaxed) == active_root_window();
     const bool injected = (event.flags & LLKHF_INJECTED) != 0;
+    if (capture && !injected && down && event.vkCode == VK_ESCAPE)
+        router->m_manual_escape.store(true);
     if (capture && !injected && (down || up) && event.vkCode < router->m_keys.size())
     {
         const bool previous = router->m_keys[event.vkCode].exchange(down, std::memory_order_acq_rel);
@@ -397,8 +397,6 @@ void input_router::thread_main(const std::stop_token stop)
             const auto ready = m_keyboard_hook && m_mouse_hook;
             if (!ready)
             {
-                // Never leave one global hook active while the renderer has fallen
-                // back to polled input: a lone mouse hook could still consume clicks.
                 if (m_mouse_hook)
                     ::UnhookWindowsHookEx(m_mouse_hook);
                 if (m_keyboard_hook)
@@ -440,7 +438,7 @@ void input_router::thread_main(const std::stop_token stop)
 
 bool input_router::passthrough_key(const std::uint32_t key)
 {
-    return config::is_lifecycle_key(static_cast<std::uint16_t>(key)) || key == VK_TAB || key == VK_MENU ||
+    return config::is_lifecycle_key(static_cast<std::uint16_t>(key)) || key == VK_ESCAPE || key == VK_TAB || key == VK_MENU ||
            key == VK_LMENU || key == VK_RMENU || key == VK_LWIN || key == VK_RWIN;
 }
-} // namespace ui
+}

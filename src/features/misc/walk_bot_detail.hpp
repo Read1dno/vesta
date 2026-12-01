@@ -1,6 +1,5 @@
 #pragma once
 
-// Helpers shared by the walk bot's source files.
 
 #include <features/misc/walk_bot.hpp>
 #include <render/presentation.hpp>
@@ -21,10 +20,9 @@ using move = simulation::nav_graph::move;
 constexpr std::uint8_t k_movetype_ladder = 9;
 constexpr float k_stand_clearance = 72.0f;
 constexpr float k_eye_height = 64.0f;
-constexpr float k_sample_spacing = 12.0f;  // path resolution
-constexpr float k_steer_lookahead = 56.0f; // how far ahead along the path the feet aim
-constexpr float k_look_ahead = 170.0f;     // how far ahead along the path the eyes aim
-constexpr float k_fillet = 28.0f;          // how far from a corner the rounding starts
+constexpr float k_sample_spacing = 12.0f;
+constexpr float k_steer_lookahead = 56.0f;
+constexpr float k_fillet = 28.0f;
 
 [[nodiscard]] inline float distance_2d(const foundation::vec3& a, const foundation::vec3& b) noexcept
 {
@@ -54,8 +52,6 @@ constexpr float k_fillet = 28.0f;          // how far from a corner the rounding
     return radians * 180.0f / std::numbers::pi_v<float>;
 }
 
-// Whether a point of the line is on the floor the player is on. In the air (a jump, a drop) the line may be well
-// below the feet, never far above them.
 [[nodiscard]] inline bool same_level_impl(const bool on_ground, const foundation::vec3& feet,
                                           const foundation::vec3& point)
 {
@@ -68,8 +64,6 @@ constexpr float k_fillet = 28.0f;          // how far from a corner the rounding
     return render::combat_input_ready() && !render::menu_open() && !game::input_bindings().text_entry_active();
 }
 
-// The game window itself is the one in front (its own menus may be open, the buy menu for instance), the Vesta menu is
-// closed and no text field takes keys: the condition for any key the walk bot types into the game.
 [[nodiscard]] inline bool game_window_in_front()
 {
     const auto game = ::FindWindowW(nullptr, L"Counter-Strike 2");
@@ -83,8 +77,6 @@ constexpr float k_fillet = 28.0f;          // how far from a corner the rounding
     return ticks != 0 && now - clock::time_point{clock::duration{ticks}} < window;
 }
 
-// Pulls a string through a corridor of portals (each a left/right pair as seen walking) from `start` to `end`: the
-// shortest line that stays inside every crossing. Returns the turning points between start and end.
 [[nodiscard]] inline std::vector<foundation::vec3>
 string_pull(const foundation::vec3& start, const std::vector<std::pair<foundation::vec3, foundation::vec3>>& portals,
             const foundation::vec3& end)
@@ -101,7 +93,6 @@ string_pull(const foundation::vec3& start, const std::vector<std::pair<foundatio
     for (std::size_t i = 1; i < gates.size(); ++i)
     {
         const auto& [gate_left, gate_right] = gates[i];
-        // Funnel interior lies counter-clockwise of the right edge and clockwise of the left edge.
         if (cross_2d(right - apex, gate_right - apex) >= 0.0f)
         {
             if (distance_2d(apex, right) < 1e-3f || cross_2d(left - apex, gate_right - apex) < 0.0f)
@@ -141,7 +132,6 @@ string_pull(const foundation::vec3& start, const std::vector<std::pair<foundatio
     }
     return corners;
 }
-// The point at `distance` along a resampled path (clamped to its ends).
 template<class Path>
 [[nodiscard]] foundation::vec3 point_at(const Path& route, const float distance)
 {
@@ -158,4 +148,4 @@ template<class Path>
     const auto span = std::max(b.distance - a.distance, 1e-3f);
     return a.position + (b.position - a.position) * ((distance - a.distance) / span);
 }
-} // namespace features::misc::walk_detail
+}

@@ -21,7 +21,7 @@ inline constexpr std::uint32_t prime{16777619u};
     return value;
 }
 
-} // namespace foundation::identity
+}
 
 [[nodiscard]] constexpr std::uint32_t operator""_id(const char* text, std::size_t length) noexcept
 {

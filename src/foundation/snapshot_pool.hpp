@@ -6,7 +6,6 @@
 namespace foundation
 {
 
-// Single writer. Only reuse a buffer when no published frame or reader owns it.
 template<class T>
 class snapshot_pool
 {
@@ -29,4 +28,4 @@ private:
     std::array<std::shared_ptr<T>, 2> m_buffers;
 };
 
-} // namespace foundation
+}

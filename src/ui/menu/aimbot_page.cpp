@@ -74,4 +74,4 @@ void menu_t::draw_aimbot()
     }
     end_combat_page();
 }
-} // namespace ui
+}

@@ -10,4 +10,4 @@ namespace features::visuals::detail
     const auto aspect = width / height;
     return aspect > 0.80f && aspect < 1.20f;
 }
-} // namespace features::visuals::detail
+}

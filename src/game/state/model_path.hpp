@@ -7,22 +7,19 @@
 
 namespace game
 {
-// A scene node's model state names its model either directly or through a handle to the CModel, whose name is read
-// instead. The handle is only read when there is no direct name.
 struct model_name_source
 {
     std::uintptr_t scene_node{};
     std::uintptr_t direct_name{};
     std::uintptr_t model_handle{};
 
-    // Changes whenever the node switches to another model; a cache keyed by node can compare it.
     [[nodiscard]] std::uintptr_t identity() const noexcept { return direct_name ? direct_name : model_handle; }
 };
 
 namespace detail
 {
 constexpr std::uintptr_t k_model_state{0x160};
-} // namespace detail
+}
 
 [[nodiscard]] inline model_name_source read_model_name_source(const platform::windows::process_session& process,
                                                               const std::uintptr_t scene_node)
@@ -34,7 +31,6 @@ constexpr std::uintptr_t k_model_state{0x160};
     return source;
 }
 
-// Compiled model path ("characters/.../model.vmdl_c") of the model a scene node renders, or empty.
 [[nodiscard]] inline std::string read_model_path(const platform::windows::process_session& process,
                                                  const model_name_source& source)
 {
@@ -59,4 +55,4 @@ constexpr std::uintptr_t k_model_state{0x160};
 {
     return scene_node ? read_model_path(process, read_model_name_source(process, scene_node)) : std::string{};
 }
-} // namespace game
+}

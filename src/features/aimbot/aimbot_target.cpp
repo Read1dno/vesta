@@ -358,4 +358,4 @@ void aimbot_t::draw_fov_ring(render::draw::draw_list& draw_list, const foundatio
 }
 
 
-} // namespace features::aimbot
+}

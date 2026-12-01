@@ -1,4 +1,5 @@
 #include <stdafx.hpp>
+#include <game/state/view_filter.hpp>
 #include <foundation/identity.hpp>
 #include <config/combat.hpp>
 #include <config/settings.hpp>
@@ -14,7 +15,6 @@ namespace game
 namespace
 {
 
-// Set once by world_sampler::bind; the free helpers below read the process through them.
 [[nodiscard]] bool filtered_display_codepoint(const std::uint32_t value) noexcept
 {
     return value <= 0x1Fu || (value >= 0x7Fu && value <= 0x9Fu) || value == 0x200Bu || value == 0x200Eu ||
@@ -209,7 +209,6 @@ struct player_name_identity_hash
     }
 };
 
-// A display name is accepted once two reads agree, then revalidated every second.
 struct cached_name
 {
     std::string confirmed{};
@@ -313,7 +312,6 @@ struct weapon_observation
     std::uint8_t consecutive{};
 };
 
-// Entries of a cache that must not outlive the game process they were read from.
 template<typename map_t>
 struct per_process
 {
@@ -332,7 +330,6 @@ struct per_process
 };
 using weapon_observations = per_process<std::unordered_map<std::uint32_t, weapon_observation>>;
 
-// A weapon change is trusted once two consecutive passes see the same handle, entity, vdata and definition.
 [[nodiscard]] bool confirm_weapon_observation(const platform::windows::process_session& process,
                                               weapon_observations& cache, const std::uint32_t pawn_handle,
                                               const std::uint32_t handle, const std::uintptr_t weapon,
@@ -368,8 +365,6 @@ weapon_metadata& cached_weapon_metadata(const platform::windows::process_session
 
     auto [it, inserted] = cache.try_emplace(weapon_vdata);
     auto& metadata = it->second;
-    // A vdata address can be recycled after a map/client lifetime transition.
-    // Never return metadata proven for a different item definition.
     if (item_definition && metadata.item_definition && metadata.item_definition != item_definition)
     {
         metadata = {};
@@ -429,7 +424,6 @@ weapon_metadata& cached_weapon_metadata(const platform::windows::process_session
 
     return metadata;
 }
-// Weapons a player owns, re-read four times a second.
 struct cached_loadout
 {
     std::vector<std::string> items{};
@@ -448,7 +442,7 @@ struct projectile_lifecycle
     bool launch_valid{};
     bool launch_from_network{};
 };
-} // namespace
+}
 
 struct world_sampler::caches
 {
@@ -459,7 +453,6 @@ struct world_sampler::caches
     std::unordered_map<std::uint32_t, cached_loadout> loadouts{};
     std::unordered_map<std::uintptr_t, projectile_lifecycle> projectile_lifecycles{};
     std::chrono::steady_clock::time_point next_spectator_update{};
-    // Scratch lists reused by every pass.
     std::vector<std::uintptr_t> live_pawns{};
     std::vector<std::uintptr_t> live_projectiles{};
 };
@@ -547,7 +540,6 @@ std::shared_ptr<const std::vector<spectator_snapshot>> world_sampler::spectators
 
 namespace
 {
-// Schema offsets of everything a player pass reads, resolved on the first pass.
 struct player_offsets
 {
     std::ptrdiff_t controller_pawn;
@@ -640,7 +632,6 @@ const player_offsets& player_schema()
         SCHEMA("CCSPlayer_ItemServices", "m_bHasDefuser"_id),
         SCHEMA("CPlayer_WeaponServices", "m_hActiveWeapon"_id),
         SCHEMA("CPlayer_WeaponServices", "m_hMyWeapons"_id),
-        // The weapon's vdata pointer sits right after the subclass id.
         SCHEMA("C_BaseEntity", "m_nSubclassID"_id) + 0x8,
         SCHEMA("C_BasePlayerWeapon", "m_iClip1"_id),
         SCHEMA("C_EconEntity", "m_AttributeManager"_id) + SCHEMA("C_AttributeContainer", "m_Item"_id) +
@@ -651,13 +642,10 @@ const player_offsets& player_schema()
     return offsets;
 }
 
-// Animgraph 2: the model state owns the live bone cache at this offset.
 constexpr std::ptrdiff_t k_model_state_bone_cache = 0x80;
-// A CUtlVector's element pointer follows its count.
 constexpr std::ptrdiff_t k_utl_vector_data = 0x8;
 constexpr std::uint32_t k_invalid_handle = 0xFFFFFFFFu;
 constexpr std::uint32_t k_max_owned_weapons = 32;
-// Bones that fail to read for a moment (the cache is being rebuilt) are bridged with the last good set this long.
 constexpr auto k_bone_bridge = std::chrono::milliseconds(100);
 constexpr auto k_loadout_refresh = std::chrono::milliseconds(250);
 constexpr int k_head_bone = 7;
@@ -667,11 +655,12 @@ constexpr int k_head_bone = 7;
     return name == "flashbang" || name == "hegrenade" || name == "smokegrenade" || name == "molotov" ||
            name == "incgrenade" || name == "decoy";
 }
-} // namespace
+}
 
 struct world_sampler::player_pass
 {
     std::shared_ptr<const config::runtime_snapshot> settings;
+    std::shared_ptr<const local_snapshot> local;
     foundation::vec3 view_origin{};
     std::chrono::steady_clock::time_point now{};
 };
@@ -679,6 +668,7 @@ struct world_sampler::player_pass
 void world_sampler::collect_players(const std::vector<entity_directory::cached>& raw)
 {
     player_pass pass{.settings = config::get_runtime_snapshot(),
+                     .local = game::local_player().snapshot(),
                      .view_origin = game::camera().origin(),
                      .now = std::chrono::steady_clock::now()};
     auto unused_angles = foundation::vec3{};
@@ -719,8 +709,6 @@ void world_sampler::collect_players(const std::vector<entity_directory::cached>&
     m_players.store(std::move(snapshot), std::memory_order_release);
 }
 
-// Reads one controller and its pawn; false when it is not a living, in-team player other than the local one or its
-// pawn cannot be read. Fields are read in blocks (remote_span) grouped by the object they live in.
 bool world_sampler::read_player(const player_pass& pass, const entity_directory::cached& entry, player_snapshot& p)
 {
     const auto& o = player_schema();
@@ -742,10 +730,8 @@ bool world_sampler::read_player(const player_pass& pass, const entity_directory:
         return false;
 
     const auto player_pawn = game::entity_index().lookup(player_pawn_handle);
-    // Neither the player's own body nor the one it spectates: the camera sits in that head, and its box and chams
-    // would cover the whole screen.
-    if (!player_pawn || player_pawn == game::local_player().view_pawn() ||
-        player_pawn == game::local_player().spectated_pawn())
+    if (!player_pawn || (pass.local && detail::is_view_subject(player_pawn, pass.local->alive,
+                                                               pass.local->pawn, pass.local->observer_pawn)))
         return false;
 
     const auto collision_mins_offset = o.pawn_collision + o.collision_mins;
@@ -759,7 +745,6 @@ bool world_sampler::read_player(const player_pass& pass, const entity_directory:
     const remote_span pawn_base(process, player_pawn, pawn_base_first, pawn_base_last);
 
     const auto health = pawn_base.get<std::int32_t>(player_pawn, o.pawn_health);
-    // Custom servers raise health above 100 (armor games, bonus health): only a dead pawn is skipped.
     if (health <= 0)
         return false;
 
@@ -769,7 +754,6 @@ bool world_sampler::read_player(const player_pass& pass, const entity_directory:
     p.pawn = player_pawn;
     p.health = health;
     p.team = pawn_base.get<std::int32_t>(player_pawn, o.pawn_team);
-    // Teams 0 (unassigned) and 1 (spectators) are not players; anything else is, whatever the mode calls it.
     if (p.team < 2)
         return false;
 
@@ -785,6 +769,7 @@ bool world_sampler::read_player(const player_pass& pass, const entity_directory:
     p.emit_sound_time = pawn_status.get<float>(player_pawn, o.pawn_emit_sound);
     p.last_fired_time = pawn_status.get<float>(player_pawn, o.pawn_last_fired);
     p.is_spotted = pawn_status.get<bool>(player_pawn, spotted_offset);
+    p.team_spotted = p.is_spotted;
     p.spotted_by_mask = pawn_status.get<std::uint64_t>(player_pawn, spotted_mask_offset);
     p.armor = pawn_status.get<std::int32_t>(player_pawn, o.pawn_armor);
     p.is_scoped = pawn_status.get<bool>(player_pawn, o.pawn_scoped);
@@ -808,7 +793,6 @@ bool world_sampler::read_player(const player_pass& pass, const entity_directory:
         std::max({o.scene_abs_rotation + sizeof(foundation::vec3), o.scene_abs_origin + sizeof(foundation::vec3),
                   bone_cache_offset + sizeof(std::uintptr_t)});
     const remote_span scene_fields(process, game_scene_node, scene_first, scene_last);
-    // Pawns that have not replicated eye angles yet face along their scene rotation.
     if (p.eye_angles.x == 0.0f && p.eye_angles.y == 0.0f)
         p.eye_angles = scene_fields.get<foundation::vec3>(game_scene_node, o.scene_abs_rotation);
 
@@ -824,8 +808,6 @@ bool world_sampler::read_player(const player_pass& pass, const entity_directory:
     if (!std::isfinite(p.origin.x) || !std::isfinite(p.origin.y) || !std::isfinite(p.origin.z))
         return false;
 
-    // Native bomb prediction samples WorldSpaceCenter(): abs origin plus the
-    // midpoint of the current standing/crouched collision hull.
     const auto collision_mins = pawn_base.get<foundation::vec3>(player_pawn, collision_mins_offset);
     const auto collision_maxs = pawn_base.get<foundation::vec3>(player_pawn, collision_maxs_offset);
     p.collision_center = p.origin + (collision_mins + collision_maxs) * 0.5f;
@@ -887,7 +869,6 @@ void world_sampler::read_bones(const player_pass& pass, player_snapshot& p)
     }
 }
 
-// A rising emit-sound time within the configured distance counts as the player being heard.
 void world_sampler::track_emit_sound(const player_pass& pass, const player_snapshot& p)
 {
     const auto& legit = pass.settings->visual.m_player.m_legit_sync;
@@ -903,8 +884,6 @@ void world_sampler::track_emit_sound(const player_pass& pass, const player_snaps
     emit->second = p.emit_sound_time;
 }
 
-// The active weapon is kept only if the owner's handle, the weapon's vdata and its item definition read the same
-// before and after its details: a weapon switch in the middle of the read would otherwise mix two weapons.
 void world_sampler::read_active_weapon(const std::uintptr_t weapon_services, const std::uint32_t pawn_handle,
                                        equipped_weapon_snapshot& weapon)
 {
@@ -945,7 +924,6 @@ void world_sampler::read_active_weapon(const std::uintptr_t weapon_services, con
         weapon = {};
 }
 
-// Names of every weapon the player owns; refreshed a few times per second per pawn, served from the cache between.
 std::vector<std::string> world_sampler::read_loadout(const player_pass& pass, const std::uintptr_t weapon_services,
                                                      const std::uint32_t pawn_handle)
 {
@@ -991,8 +969,6 @@ std::vector<std::string> world_sampler::read_loadout(const player_pass& pass, co
     return loadout.items;
 }
 
-// Legit visibility: an enemy is shown when the local view sees it directly, or pulses while only the team knows of it
-// (a fresh radar spot by a teammate, a teammate looking at it, or a recent sound), and fades out otherwise.
 void world_sampler::update_legit_visibility(const player_pass& pass, std::vector<player_snapshot>& players,
                                             const std::int32_t local_controller_index)
 {
@@ -1044,7 +1020,6 @@ void world_sampler::update_legit_visibility(const player_pass& pass, std::vector
     }
 }
 
-// Whether a teammate faces the enemy's head (within about 56 degrees) with a clear line to it.
 bool world_sampler::seen_by_teammate(const player_snapshot& enemy, const std::vector<player_snapshot>& players) const
 {
     constexpr auto view_cone_cos = 0.55f;
@@ -1069,8 +1044,6 @@ bool world_sampler::seen_by_teammate(const player_snapshot& enemy, const std::ve
     return false;
 }
 
-// Direct sight shows the player fully; indirect knowledge pulses between the configured opacities; without either the
-// opacity decays. Returns the opacity for this pass.
 float world_sampler::advance_legit_fade(legit_fade_state& fade, const player_pass& pass, const bool direct_signal,
                                         const bool indirect_signal)
 {
@@ -1111,7 +1084,6 @@ float world_sampler::advance_legit_fade(legit_fade_state& fade, const player_pas
     return std::clamp(fade.opacity, 0.0f, 1.0f);
 }
 
-// Drops the per-pawn history of players that were not in this pass.
 void world_sampler::forget_departed_players()
 {
     auto& live_pawns = m_caches->live_pawns;
@@ -1452,8 +1424,6 @@ void world_sampler::collect_spectators(const std::vector<entity_directory::cache
             }
 
             const remote_span controller(m_services->process, entry.ptr, controller_first, controller_last);
-            // Observer handles survive a round transition briefly. Once the controller
-            // owns a live pawn it is no longer a spectator, regardless of stale fields.
             if (controller.get<bool>(entry.ptr, alive_offset))
                 continue;
             const auto observer_pawn_handle = controller.get<std::uint32_t>(entry.ptr, observer_pawn_offset);
@@ -1572,4 +1542,4 @@ projectile_kind world_sampler::classify_projectile(std::uint32_t schema_id)
     return match == catalog.end() ? subtype::unknown : match->second;
 }
 
-} // namespace game
+}

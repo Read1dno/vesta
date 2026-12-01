@@ -1,10 +1,8 @@
 #pragma once
 
-// What the match automation does next, decided from what is on screen. One action per decision; the caller spaces
-// actions out with a human delay and reports back what it saw after each one. Free of game and Windows state so the
-// tests can walk it through whole scenarios.
 
 #include <cstdint>
+#include <chrono>
 
 namespace features::misc::match_logic
 {
@@ -18,7 +16,6 @@ enum class game_mode : int
     count
 };
 
-// Panel id of a mode's radio button in the play menu (inside GameModeSelectionRadios).
 [[nodiscard]] constexpr const char* mode_panel_id(const game_mode mode) noexcept
 {
     switch (mode)
@@ -37,7 +34,6 @@ enum class game_mode : int
     }
 }
 
-// Modes whose match has to be accepted when found.
 [[nodiscard]] constexpr bool mode_needs_accept(const game_mode mode) noexcept
 {
     return mode == game_mode::competitive || mode == game_mode::wingman || mode == game_mode::premier;
@@ -46,38 +42,67 @@ enum class game_mode : int
 enum class action : std::uint8_t
 {
     none,
-    dismiss_popup,    // a popup on top (kick, lost connection, weekly drop, ...): its close button
-    confirm_popup,    // it is still there after three presses: press once more after a pause
-    open_play,        // main menu: PLAY
-    open_matchmaking, // play menu: the matchmaking tab
-    pick_mode,        // play menu: the mode radio
-    start_search,     // play menu: START
-    cancel_search,    // play menu: a search that found nothing for too long is cancelled and started again
-    accept_match,     // match found: ACCEPT
-    pick_team,        // team select: T or CT
-    open_team_menu,   // pause menu: "switch team" (the server put the player on the other side)
-    open_pause_menu,  // in game, leaving: Escape
-    exit_to_menu,     // pause menu: exit to main menu
-    confirm_exit,     // exit confirmation: YES
+    dismiss_popup,
+    confirm_popup,
+    open_play,
+    open_matchmaking,
+    pick_mode,
+    start_search,
+    cancel_search,
+    accept_match,
+    pick_team,
+    dismiss_team_menu,
+    open_pause_menu = 11,
+    exit_to_menu,
+    confirm_exit,
+    open_team_pause,
+    open_team_selector,
+    close_team_pause,
 };
 
-// What is on screen right now.
+enum class selection { unknown, selected, clear };
 struct observation
 {
-    bool in_game{};       // a map is loaded and the local player exists
-    bool popup{};         // a generic popup is visible
-    bool main_menu{};     // the main menu's PLAY button is visible
-    bool play_menu{};     // the play menu is open (START or the cancel-search button is visible)
-    bool start_visible{}; // START can be pressed
-    bool searching{};     // matchmaking is running
-    bool search_stuck{};  // it has been running far too long
+    bool in_game{};
+    bool loading{};
+    bool popup{};
+    bool dismissible{};
+    bool main_menu{};
+    bool play_menu{};
+    bool manual_play{};
+    selection official{};
+    selection desired_mode{};
+    bool switch_team_visible{};
+    bool switch_team_allowed{};
+    bool start_visible{};
+    bool searching{};
+    bool search_stuck{};
     bool accept_visible{};
     bool team_select{};
-    int team{};         // 2 T, 3 CT, anything else none yet
-    bool pause_menu{};  // in game, the pause menu is open (the game's own pause-mode flag)
-    bool match_ended{}; // the end-of-match screens
+    int team{};
+    bool preferred_team_available{};
+    int observed_preference{};
+    bool team_join_error{};
+    bool assigned_team_available{};
+    bool pause_menu{};
+    bool match_ended{};
+    bool cursor_free{};
     int score{};
     float seconds_on_server{};
+};
+
+
+struct lobby_attempts
+{
+    action last{action::none};
+    std::uintptr_t target{};
+    unsigned attempts{};
+    constexpr bool allow(action next, std::uintptr_t panel) noexcept
+    {
+        if (next != last || panel != target) { last = next; target = panel; attempts = 0; }
+        return next != action::none && panel != 0 && attempts < 2;
+    }
+    constexpr void sent() noexcept { ++attempts; }
 };
 
 struct settings
@@ -86,112 +111,163 @@ struct settings
     bool disconnect{};
     game_mode mode{game_mode::deathmatch};
     int score_limit{450};
-    float seconds_limit{240.0f}; // already randomised by the caller for this server
-    int team{};                  // the side wanted: 2 T, 3 CT, 0 no preference
+    float seconds_limit{240.0f};
+    int team{};
 };
 
-// What the automation remembers between decisions. Reset by the caller when the game state changes completely.
 struct memory
 {
-    bool matchmaking_pressed{};
-    bool mode_pressed{};
-    bool leaving{}; // auto disconnect has started
+    bool saw_play{};
+    bool saw_desired_mode{};
+    bool leaving{};
     bool exit_pressed{};
-    int escapes{};      // Escapes sent at the current popup
-    int switch_tries{}; // attempts on this server to get onto the wanted side
-    bool switch_open{}; // the team menu was opened from the pause menu: pick the side next
+    int wanted_team{};
+    bool team_confirmed{};
+    bool team_pause_requested{};
+    bool team_menu_requested{};
+    float team_pause_at{};
+    unsigned team_attempts{};
+    float retry_team_at{};
+    game_mode wanted_mode{game_mode::count};
+    bool leave_pause_requested{};
     bool was_in_game{};
 };
 
+[[nodiscard]] constexpr bool input_hold_fresh(std::chrono::steady_clock::time_point observed,
+                                               std::chrono::steady_clock::time_point now) noexcept
+{
+    return observed != std::chrono::steady_clock::time_point{} && now >= observed &&
+           now - observed < std::chrono::milliseconds(750);
+}
+
+[[nodiscard]] constexpr int selection_team(const observation& seen, int preferred) noexcept
+{
+    if (seen.team == preferred)
+        return 0;
+    return seen.preferred_team_available && !seen.team_join_error ? preferred : 0;
+}
+
+[[nodiscard]] constexpr std::uint16_t selection_key(const int team) noexcept
+{
+
+    return team == 2 ? static_cast<std::uint16_t>('1') : team == 3 ? static_cast<std::uint16_t>('2') : 0;
+}
+
+
+[[nodiscard]] constexpr bool team_menu_blocks_input(const observation& seen, const memory&) noexcept
+{
+    return seen.team_select && !seen.loading;
+}
+
 [[nodiscard]] inline action decide(const observation& seen, const settings& rules, memory& state)
 {
-    // Entering or leaving a game starts every sequence over.
     if (seen.in_game != state.was_in_game)
     {
         state = {};
         state.was_in_game = seen.in_game;
     }
 
-    // Popups are handled outside a game only: in a game Escape would open or close the pause menu instead, and the
-    // only popup of ours there is the exit confirmation.
-    if (seen.popup && !seen.in_game)
+    if (state.wanted_mode != rules.mode)
     {
-        // Its close button; one that stays after three presses gets one more after a pause, then the cycle repeats.
-        if (state.escapes < 3)
-        {
-            ++state.escapes;
-            return action::dismiss_popup;
-        }
-        state.escapes = 0;
-        return action::confirm_popup;
+        state.wanted_mode = rules.mode;
+        state.saw_desired_mode = false;
     }
-    if (!seen.popup)
-        state.escapes = 0;
+    if (!seen.in_game && seen.play_menu)
+    {
+        state.saw_play = true;
+        if (seen.official == selection::selected && seen.desired_mode == selection::selected)
+            state.saw_desired_mode = true;
+    }
+    if (seen.loading) return action::none;
+    if (seen.popup)
+    {
+        if (seen.in_game || !rules.rejoin) return action::none;
+        if (seen.accept_visible)
+            return !seen.manual_play && seen.official == selection::selected &&
+                   seen.desired_mode == selection::selected ? action::accept_match : action::none;
+        return seen.dismissible ? action::dismiss_popup : action::none;
+    }
+    if (!seen.in_game && seen.pause_menu) return action::none;
 
     if (seen.in_game)
     {
-        if (seen.team_select)
-            return rules.rejoin || rules.disconnect ? action::pick_team : action::none;
-        if (seen.match_ended)
-            return action::none;
-        // Official servers put the player on a side themselves (there is no team select on joining): when it is not
-        // the wanted one, switch through the pause menu, twice at most per server (the other side may be full).
-        if (state.switch_open)
+        if (seen.match_ended) return action::none;
+        const bool changed = state.wanted_team != 0 && state.wanted_team != rules.team;
+        if (state.wanted_team != rules.team)
         {
-            state.switch_open = false;
-            ++state.switch_tries;
-            return action::pick_team;
+            state.wanted_team = rules.team;
+            state.team_confirmed = state.team_pause_requested = state.team_menu_requested = false;
+            state.team_attempts = 0;
+            state.retry_team_at = changed ? seen.seconds_on_server : 0.0f;
         }
-        if (rules.rejoin && !state.leaving && (rules.team == 2 || rules.team == 3) &&
-            (seen.team == 2 || seen.team == 3) && seen.team != rules.team && state.switch_tries < 2)
+        if (rules.team == seen.team) state.team_confirmed = true;
+        if (rules.rejoin && !state.team_confirmed && (rules.team == 2 || rules.team == 3))
         {
-            if (!seen.pause_menu)
-                return action::open_pause_menu;
-            state.switch_open = true;
-            return action::open_team_menu;
+            if (seen.team_select)
+            {
+                if (!selection_team(seen, rules.team) ||
+                    state.team_attempts >= 3 || seen.seconds_on_server < state.retry_team_at)
+                    return action::none;
+                ++state.team_attempts;
+                state.retry_team_at = seen.seconds_on_server + 1.0f;
+                return action::pick_team;
+            }
+            if (seen.switch_team_allowed && (seen.team == 2 || seen.team == 3) && !state.team_menu_requested &&
+                (seen.seconds_on_server < 25.0f || changed || state.team_pause_requested))
+            {
+                if (!seen.pause_menu && !seen.cursor_free && !state.team_pause_requested)
+                {
+                    state.team_pause_requested = true;
+                    state.team_pause_at = seen.seconds_on_server;
+                    return action::open_team_pause;
+                }
+                if (seen.pause_menu && state.team_pause_requested)
+                {
+                    if (seen.switch_team_visible)
+                    {
+                        state.team_menu_requested = true;
+                        return action::open_team_selector;
+                    }
+                    if (seen.seconds_on_server - state.team_pause_at >= 1.2f)
+                    {
+                        state.team_menu_requested = true;
+                        return action::close_team_pause;
+                    }
+                }
+            }
         }
-        // A menu the player opened is theirs: the automation never closes it.
+        if (seen.team_select) return action::none;
         if (!rules.disconnect)
             return action::none;
         if (!state.leaving && seen.score >= rules.score_limit && seen.seconds_on_server >= rules.seconds_limit)
             state.leaving = true;
         if (!state.leaving)
             return action::none;
-        if (seen.popup && state.exit_pressed)
-            return action::confirm_exit;
+        if (seen.pause_menu && !state.leave_pause_requested) return action::none;
         if (!seen.pause_menu)
+        {
+            if (state.leave_pause_requested)
+                return action::none;
+            state.leave_pause_requested = true;
             return action::open_pause_menu;
+        }
+        if (state.exit_pressed) return action::none;
         state.exit_pressed = true;
         return action::exit_to_menu;
     }
 
-    if (!rules.rejoin)
+    if (!rules.rejoin || seen.manual_play || seen.searching)
         return action::none;
-    if (seen.accept_visible)
-        return action::accept_match;
-    if (seen.searching)
-    {
-        if (!seen.search_stuck)
-            return action::none;
-        state.mode_pressed = false; // pick the mode again on the way back
-        return action::cancel_search;
-    }
     if (!seen.play_menu)
-    {
-        state.matchmaking_pressed = false;
-        state.mode_pressed = false;
-        return seen.main_menu ? action::open_play : action::none;
-    }
-    if (!state.matchmaking_pressed)
-    {
-        state.matchmaking_pressed = true;
+        return seen.main_menu && !state.saw_play ? action::open_play : action::none;
+    if (seen.official == selection::unknown)
+        return action::none;
+    if (seen.official == selection::clear)
         return action::open_matchmaking;
-    }
-    if (!state.mode_pressed)
-    {
-        state.mode_pressed = true;
-        return action::pick_mode;
-    }
+    if (seen.desired_mode == selection::unknown)
+        return action::none;
+    if (seen.desired_mode == selection::clear)
+        return state.saw_desired_mode ? action::none : action::pick_mode;
     return seen.start_visible ? action::start_search : action::none;
 }
-} // namespace features::misc::match_logic
+}

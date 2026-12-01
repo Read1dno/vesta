@@ -4,7 +4,6 @@
 
 namespace foundation
 {
-// An 8-bit-per-channel colour. Packs as 0xAABBGGRR, the layout of ImGui's ImU32.
 struct rgba
 {
     std::uint8_t r{};
@@ -38,4 +37,4 @@ struct rgba
 
     friend constexpr bool operator==(const rgba&, const rgba&) noexcept = default;
 };
-} // namespace foundation
+}

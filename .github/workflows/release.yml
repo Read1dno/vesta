@@ -15,6 +15,23 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Validate release tag and notes
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^(v)?1\.[0-9]+\.[0-9]+$') {
+            throw "Unexpected release tag: $tag"
+          }
+          if ($tag -eq '1.2.5') {
+            if (-not (Select-String -Quiet -LiteralPath 'CMakeLists.txt' -Pattern '^project\(vesta VERSION 1\.2\.5 ')) {
+              throw "Project version must match release tag $tag."
+            }
+            if (-not (Test-Path -LiteralPath ".github/release-notes/$tag.md" -PathType Leaf)) {
+              throw "Release notes are required for $tag."
+            }
+          }
       # Every third-party library is downloaded at configure time from its pinned upstream release.
       - name: Configure
         run: cmake --preset release
@@ -29,7 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = $env:GITHUB_REF_NAME
           # The release carries the executable and nothing else.
           $asset = "build/bin/vesta.exe"
           $sha256 = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()

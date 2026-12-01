@@ -14,7 +14,7 @@ namespace assets::kv3
 namespace
 {
 
-constexpr std::uint32_t k_magic0{0x03564B56}; // legacy text-wrapped KV3, unused by compiled CS2 resources
+constexpr std::uint32_t k_magic0{0x03564B56};
 constexpr std::uint32_t k_kv3_prefix{0x4B563300};
 
 enum class node_type : std::uint8_t
@@ -44,6 +44,8 @@ enum class node_type : std::uint8_t
     uint8 = 23,
     array_type_byte_length = 24,
     array_type_auxiliary_buffer = 25,
+    uint32_zero = 26,
+    uint32_one = 27,
 };
 
 class cursor
@@ -102,8 +104,8 @@ struct context
     cursor binary_blobs{};
     cursor binary_blob_lengths{};
     std::vector<std::string> strings{};
-    buffers* buffer{};    // main pools: v5 buffer 2, v4 the only buffer
-    buffers* auxiliary{}; // v5 buffer 1: primitive elements of ARRAY_TYPE_AUXILIARY_BUFFER; v4 the same as `buffer`
+    buffers* buffer{};
+    buffers* auxiliary{};
 };
 
 [[nodiscard]] std::size_t align_up(std::size_t offset, std::size_t alignment)
@@ -114,7 +116,7 @@ struct context
 
 [[nodiscard]] std::string read_null_term_utf8(cursor& c)
 {
-    const auto* start = c.read(0); // peek without consuming
+    const auto* start = c.read(0);
     std::size_t len = 0;
     while (len < c.remaining() && start[len] != 0)
     {
@@ -200,15 +202,52 @@ struct context
 [[nodiscard]] std::vector<std::uint8_t> zstd_decode(const std::uint8_t* compressed, std::size_t compressed_size,
                                                     std::size_t uncompressed_size)
 {
-    std::vector<std::uint8_t> out(uncompressed_size);
+    if (uncompressed_size == 0 && compressed_size == 0)
+        return {};
 
-    const auto written = ZSTD_decompress(out.data(), uncompressed_size, compressed, compressed_size);
+    std::vector<std::uint8_t> out(uncompressed_size + 1);
 
-    if (ZSTD_isError(written) || written != uncompressed_size)
+    ZSTD_DStream* stream = ZSTD_createDStream();
+    if (stream == nullptr)
+        throw decode_error(failure::decompression, "kv3: ZSTD decoder allocation failed");
+
+    ZSTD_inBuffer in{compressed, compressed_size, 0};
+    ZSTD_outBuffer outbuf{out.data(), out.size(), 0};
+
+    try
     {
-        throw decode_error(failure::decompression, "kv3: ZSTD decode failed or size mismatch");
+        if (ZSTD_isError(ZSTD_initDStream(stream)))
+            throw decode_error(failure::decompression, "kv3: ZSTD decoder init failed");
+
+        for (;;)
+        {
+            const auto remaining = ZSTD_decompressStream(stream, &outbuf, &in);
+            if (ZSTD_isError(remaining) || outbuf.pos > uncompressed_size)
+                throw decode_error(failure::decompression, "kv3: ZSTD decode failed or size mismatch");
+
+            if (remaining == 0)
+            {
+                if (in.pos == in.size)
+                    break;
+                continue;
+            }
+
+            if (in.pos == in.size)
+                throw decode_error(failure::decompression, "kv3: ZSTD stream truncated");
+        }
+    }
+    catch (...)
+    {
+        ZSTD_freeDStream(stream);
+        throw;
     }
 
+    ZSTD_freeDStream(stream);
+
+    if (outbuf.pos != uncompressed_size)
+        throw decode_error(failure::decompression, "kv3: ZSTD decode failed or size mismatch");
+
+    out.resize(uncompressed_size);
     return out;
 }
 
@@ -221,7 +260,6 @@ struct context
     {
         if (databyte & 0x80)
             flag = ctx.types.read(1)[0];
-        // No known writer sets 0x40; readers skip the byte that follows it.
         if (databyte & 0x40)
             static_cast<void>(ctx.types.read(1));
         databyte &= 0x3F;
@@ -235,7 +273,6 @@ struct context
     return {databyte, flag};
 }
 
-// Negative and out-of-range ids (-1 is the empty string) read as an empty string, as the game does.
 [[nodiscard]] std::string string_at(const context& ctx, const std::int32_t id)
 {
     const auto index = static_cast<std::size_t>(static_cast<std::uint32_t>(id));
@@ -247,7 +284,7 @@ struct context
 void parse_member(context& ctx, object& parent)
 {
     const auto [datatype, flag] = read_type(ctx);
-    (void)flag; // resource/subclass/panorama annotations; irrelevant to geometry extraction
+    (void)flag;
 
     if (parent.is_array())
     {
@@ -256,12 +293,9 @@ void parse_member(context& ctx, object& parent)
     }
 
     auto name = string_at(ctx, ctx.buffer->bytes4.read_pod<std::int32_t>());
-    // A repeated member name replaces the earlier value.
     std::get<dict>(parent.m_value).insert_or_assign(std::move(name), read_value(ctx, datatype, *ctx.buffer));
 }
 
-// Primitive values come from `lane`, which is the auxiliary buffer for elements of ARRAY_TYPE_AUXILIARY_BUFFER.
-// Strings, blobs and container lengths always come from the main buffer.
 object read_value(context& ctx, std::uint8_t raw_type, buffers& lane)
 {
     const auto type = static_cast<node_type>(raw_type);
@@ -283,6 +317,10 @@ object read_value(context& ctx, std::uint8_t raw_type, buffers& lane)
             return object{0.0};
         case node_type::double_one:
             return object{1.0};
+        case node_type::uint32_zero:
+            return object{std::uint64_t{0}};
+        case node_type::uint32_one:
+            return object{std::uint64_t{1}};
 
         case node_type::boolean:
             return object{lane.bytes1.read(1)[0] != 0};
@@ -385,7 +423,7 @@ object read_value(context& ctx, std::uint8_t raw_type, buffers& lane)
     }
 }
 
-} // namespace
+}
 
 const object* object::find(const std::string& key) const
 {
@@ -413,7 +451,7 @@ const object* object::at(std::size_t index) const
 namespace
 {
 const object k_null_object{};
-} // namespace
+}
 
 const object& object::get(const std::string& key) const
 {
@@ -516,24 +554,21 @@ enum class compression : std::uint32_t
     return static_cast<std::size_t>(value);
 }
 
-// The fixed header after the magic. Version 5 splits the values into two buffers and adds their sizes and pool
-// counts; version 4 has one buffer.
 struct header
 {
     int version{};
     std::array<std::uint8_t, 16> format_guid{};
     compression method{};
-    std::uint16_t frame_size{}; // LZ4 blob frame size
+    std::uint16_t frame_size{};
     std::size_t bytes1{};
     std::size_t bytes2{};
-    std::size_t bytes4{}; // also holds the string count, so never empty
+    std::size_t bytes4{};
     std::size_t bytes8{};
     std::size_t types{};
     std::size_t uncompressed_total{};
     std::size_t compressed_total{};
     std::size_t blob_count{};
     std::uint32_t blob_bytes{};
-    // Version 5 only.
     std::size_t buffer1_uncompressed{};
     std::size_t buffer1_compressed{};
     std::size_t buffer2_uncompressed{};
@@ -553,21 +588,20 @@ struct header
     if (method > static_cast<std::uint32_t>(compression::zstd))
         throw decode_error(failure::unknown_compression, "kv3: unknown compression method " + std::to_string(method));
     h.method = static_cast<compression>(method);
-    static_cast<void>(input.read_pod<std::uint16_t>()); // compression dictionary id
+    static_cast<void>(input.read_pod<std::uint16_t>());
     h.frame_size = input.read_pod<std::uint16_t>();
     h.bytes1 = checked_count(input.read_pod<std::int32_t>(), "byte pool size");
     h.bytes4 = checked_count(input.read_pod<std::int32_t>(), "int pool size");
     h.bytes8 = checked_count(input.read_pod<std::int32_t>(), "eight-byte pool size");
     h.types = checked_count(input.read_pod<std::int32_t>(), "type stream size");
-    static_cast<void>(input.read_pod<std::uint16_t>()); // object count
-    static_cast<void>(input.read_pod<std::uint16_t>()); // array count
+    static_cast<void>(input.read_pod<std::uint16_t>());
+    static_cast<void>(input.read_pod<std::uint16_t>());
     h.uncompressed_total = checked_count(input.read_pod<std::int32_t>(), "uncompressed size");
-    // For v5 the per-buffer sizes below supersede it, but the ZSTD blob stream length is derived from it.
     h.compressed_total = checked_count(input.read_pod<std::int32_t>(), "compressed size");
     h.blob_count = checked_count(input.read_pod<std::int32_t>(), "blob count");
     h.blob_bytes = static_cast<std::uint32_t>(checked_count(input.read_pod<std::int32_t>(), "blob stream size"));
     h.bytes2 = checked_count(input.read_pod<std::int32_t>(), "two-byte pool size");
-    static_cast<void>(input.read_pod<std::int32_t>()); // size of the block compressed sizes
+    static_cast<void>(input.read_pod<std::int32_t>());
     if (h.bytes4 == 0)
         throw decode_error(failure::invalid_header, "kv3: empty int pool (it holds the string count)");
     if (version < 5)
@@ -581,14 +615,13 @@ struct header
     h.buffer2_bytes2 = checked_count(input.read_pod<std::int32_t>(), "buffer 2 two-byte pool size");
     h.buffer2_bytes4 = checked_count(input.read_pod<std::int32_t>(), "buffer 2 int pool size");
     h.buffer2_bytes8 = checked_count(input.read_pod<std::int32_t>(), "buffer 2 eight-byte pool size");
-    static_cast<void>(input.read_pod<std::int32_t>()); // unknown
+    static_cast<void>(input.read_pod<std::int32_t>());
     h.buffer2_objects = checked_count(input.read_pod<std::int32_t>(), "buffer 2 object count");
-    static_cast<void>(input.read_pod<std::int32_t>()); // buffer 2 array count
-    static_cast<void>(input.read_pod<std::int32_t>()); // unknown
+    static_cast<void>(input.read_pod<std::int32_t>());
+    static_cast<void>(input.read_pod<std::int32_t>());
     return h;
 }
 
-// One self-contained frame of the input (raw, LZ4 or ZSTD) decoded to `uncompressed_size` bytes.
 [[nodiscard]] std::vector<std::uint8_t> decode_frame(cursor& input, const compression method,
                                                      const std::size_t compressed_size,
                                                      const std::size_t uncompressed_size)
@@ -608,7 +641,6 @@ struct header
     throw decode_error(failure::unknown_compression, "kv3: unknown compression method");
 }
 
-// [offset, offset + length) of a decoded buffer; throws when it does not fit.
 [[nodiscard]] cursor slice(const std::vector<std::uint8_t>& storage, const std::size_t offset, const std::size_t length)
 {
     if (offset > storage.size() || length > storage.size() - offset)
@@ -624,8 +656,6 @@ struct pool_sizes
     std::size_t bytes8{};
 };
 
-// Lays out the 1/2/4/8-byte value pools from `offset`, each aligned to its element size, and returns the offset after
-// the last one. Before version 5 an empty eight-byte pool is still aligned, so what follows starts on 8 bytes.
 [[nodiscard]] std::size_t layout_pools(const std::vector<std::uint8_t>& storage, std::size_t offset,
                                        const pool_sizes& sizes, buffers& pools, const int version)
 {
@@ -657,19 +687,17 @@ void expect_trailer(const std::uint32_t value, const char* where)
     return slice(storage, offset, sizeof(std::uint32_t)).read_pod<std::uint32_t>();
 }
 
-// Decoded buffers of one document; every cursor in the context points into them.
 struct decoded_storage
 {
-    std::vector<std::uint8_t> buffer1{}; // v5: pools and strings; v4: everything
-    std::vector<std::uint8_t> buffer2{}; // v5: object lengths, pools, types and the blob table
+    std::vector<std::uint8_t> buffer1{};
+    std::vector<std::uint8_t> buffer2{};
     std::vector<std::uint8_t> blob_lengths{};
     std::vector<std::uint8_t> blobs{};
+    bool blobs_decoded{};
     buffers pools1{};
     buffers pools2{};
 };
 
-// Version 5: buffer 1 holds the pools and the string table; buffer 2 the object lengths, its own pools, the type
-// stream and the blob table. Returns the blob table (empty when there are no blobs).
 [[nodiscard]] cursor decode_v5_buffers(cursor& input, const header& h, decoded_storage& storage, context& ctx)
 {
     storage.buffer1 = decode_frame(input, h.method, h.buffer1_compressed, h.buffer1_uncompressed);
@@ -698,18 +726,23 @@ struct decoded_storage
     return slice(storage.buffer2, offset, storage.buffer2.size() - std::min(offset, storage.buffer2.size()));
 }
 
-// Version 4: one buffer with the pools, then a region of the null-terminated strings followed by the type stream,
-// then the blob table. Returns the blob table (empty when there are no blobs).
-// With ZSTD the buffer and the blob stream are two consecutive frames counted together in the compressed size, so
-// they are decompressed as one and split; the blobs are then already in `storage.blobs`.
 [[nodiscard]] cursor decode_v4_buffer(cursor& input, const header& h, decoded_storage& storage, context& ctx)
 {
     if (h.method == compression::zstd)
     {
-        storage.buffer1 = decode_frame(input, h.method, h.compressed_total, h.uncompressed_total + h.blob_bytes);
-        const auto blobs_begin = storage.buffer1.begin() + static_cast<std::ptrdiff_t>(h.uncompressed_total);
-        storage.blobs.assign(blobs_begin, storage.buffer1.end());
-        storage.buffer1.resize(h.uncompressed_total);
+        const auto* compressed = input.read(h.compressed_total);
+        try
+        {
+            storage.buffer1 = zstd_decode(compressed, h.compressed_total, h.uncompressed_total + h.blob_bytes);
+            const auto blobs_begin = storage.buffer1.begin() + static_cast<std::ptrdiff_t>(h.uncompressed_total);
+            storage.blobs.assign(blobs_begin, storage.buffer1.end());
+            storage.buffer1.resize(h.uncompressed_total);
+            storage.blobs_decoded = true;
+        }
+        catch (const decode_error&)
+        {
+            storage.buffer1 = zstd_decode(compressed, h.compressed_total, h.uncompressed_total);
+        }
     }
     else
     {
@@ -734,8 +767,6 @@ struct decoded_storage
     return slice(storage.buffer1, region_end, storage.buffer1.size() - std::min(region_end, storage.buffer1.size()));
 }
 
-// The binary blobs: their lengths from the blob table, then the blob stream from the input (raw, one linked LZ4 block
-// per blob with the compressed chunk sizes in the rest of the table, or one ZSTD frame).
 void decode_blobs(cursor& input, const header& h, cursor& blob_table, decoded_storage& storage, context& ctx)
 {
     const auto* lengths = blob_table.read(h.blob_count * 4);
@@ -769,9 +800,16 @@ void decode_blobs(cursor& input, const header& h, cursor& blob_table, decoded_st
         }
         case compression::zstd:
         {
-            // v4 decoded the blobs together with its buffer (decode_v4_buffer).
-            if (h.version < 5)
+            if (storage.blobs_decoded)
                 break;
+            if (h.version < 5)
+            {
+                if (input.remaining() < sizeof(std::uint32_t))
+                    throw decode_error(failure::truncated, "kv3: missing binary blob stream");
+                const auto compressed_size = input.remaining() - sizeof(std::uint32_t);
+                storage.blobs = zstd_decode(input.read(compressed_size), compressed_size, h.blob_bytes);
+                break;
+            }
             const auto frames = h.buffer1_compressed + h.buffer2_compressed;
             if (frames > h.compressed_total)
                 throw decode_error(failure::invalid_header, "kv3: buffer sizes exceed the compressed total");
@@ -784,11 +822,10 @@ void decode_blobs(cursor& input, const header& h, cursor& blob_table, decoded_st
     expect_trailer(input.read_pod<std::uint32_t>(), "after the binary blobs");
 }
 
-} // namespace
+}
 
 namespace
 {
-// Everything after the magic. `method` is set as soon as the header names it, for the error code.
 [[nodiscard]] document read_document(cursor& input, const int version, std::uint32_t& method)
 {
     const auto h = read_header(input, version);
@@ -807,7 +844,7 @@ namespace
     doc.root = read_value(ctx, root_type, *ctx.buffer);
     return doc;
 }
-} // namespace
+}
 
 document decode(const std::uint8_t* data, std::size_t size)
 {
@@ -820,7 +857,7 @@ document decode(const std::uint8_t* data, std::size_t size)
     if ((magic & 0xFFFFFF00) != k_kv3_prefix)
         throw decode_error(failure::not_kv3, "kv3: not a KV3 block");
     const auto version = static_cast<int>(magic & 0xFF);
-    std::uint32_t method{0xFF}; // unknown until the header is read
+    std::uint32_t method{0xFF};
     try
     {
         if (version != 4 && version != 5)
@@ -835,4 +872,4 @@ document decode(const std::uint8_t* data, std::size_t size)
     }
 }
 
-} // namespace assets::kv3
+}

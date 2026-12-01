@@ -7,7 +7,7 @@ namespace
 using create_in_band_fn = HWND(WINAPI*)(DWORD, LPCWSTR, LPCWSTR, DWORD, int, int, int, int, HWND, HMENU, HINSTANCE,
                                         LPVOID, DWORD);
 using get_window_band_fn = BOOL(WINAPI*)(HWND, PDWORD);
-} // namespace
+}
 
 created_window create_window(DWORD ex_style, LPCWSTR window_class, LPCWSTR title, DWORD style, int x, int y, int width,
                              int height, HINSTANCE instance) noexcept
@@ -31,7 +31,7 @@ created_window create_window(DWORD ex_style, LPCWSTR window_class, LPCWSTR title
                 result.in_band = true;
             else
                 result.error =
-                    ERROR_NOT_SUPPORTED; // accepted but placed elsewhere: usable as a topmost window, not as a band window
+                    ERROR_NOT_SUPPORTED;
             return result;
         }
         else
@@ -44,4 +44,4 @@ created_window create_window(DWORD ex_style, LPCWSTR window_class, LPCWSTR title
                                       instance, nullptr);
     return result;
 }
-} // namespace ui::overlay_band
+}

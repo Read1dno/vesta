@@ -126,8 +126,6 @@ void aimbot_t::on_render(render::draw::draw_list& draw_list)
     draw_fov_ring(draw_list, eye_pos, view_angles, cfg.aimbot);
 }
 
-// Revolver pre-cock: holds the trigger while the hammer is cocking and lets go shortly before it would fire, so the
-// trigger bot's own press fires at once.
 void aimbot_t::update_revolver_pre_cock(const ballistics_t::context& ctx, const config::combat_profile::triggerbot& cfg)
 {
     constexpr std::uint16_t revolver_id{64};
@@ -186,9 +184,6 @@ void aimbot_t::reset_aim_tracking()
     m_aim_velocity_valid = false;
 }
 
-// Ends a trigger press once the game consumed the shot (a newer command tick for a seed press, or a higher shot
-// count), once the press timed out, or when a seed press lost its weapon context. A seed press is released
-// unconditionally; a normal press only when the release went through.
 void aimbot_t::release_finished_press(const ballistics_t::context& ctx, const std::chrono::steady_clock::time_point now)
 {
     const auto shots_fired = [](const std::uintptr_t pawn)
@@ -233,7 +228,6 @@ void aimbot_t::release_finished_press(const ballistics_t::context& ctx, const st
     }
 }
 
-// A shot count past the one recorded for the pending seed press means that press already fired.
 void aimbot_t::observe_shots_fired(const std::uintptr_t pawn)
 {
     if (!pawn)
@@ -245,7 +239,6 @@ void aimbot_t::observe_shots_fired(const std::uintptr_t pawn)
     m_seed_last_shots = shots_fired;
 }
 
-// Remembers the target the FOV indicator follows (drawn by on_render).
 void aimbot_t::publish_indicator(const config::combat_profile::aimbot& cfg, const foundation::vec3& eye,
                                  const target& picked)
 {
@@ -267,8 +260,6 @@ void aimbot_t::publish_indicator(const config::combat_profile::aimbot& cfg, cons
     m_indicator_offset = picked.aim_offset;
 }
 
-// Chooses the aim target, reusing the last choice for the same world sample within 16 ms, and steers towards it.
-// Returns false when the aimbot's local checks block this frame.
 bool aimbot_t::select_and_aim(const combat_frame& frame, const config::combat_profile::resolved_config& cfg,
                               const bool visual_scan_requested, const bool visual_scan_due)
 {
@@ -331,7 +322,6 @@ void aimbot_t::tick()
     const auto ctx = ballistics().ctx();
     if (ctx.valid)
     {
-        // The game time went backwards: a new match or map.
         if (ctx.current_time < m_last_time - 0.5f)
             reset();
         m_last_time = ctx.current_time;
@@ -353,7 +343,6 @@ void aimbot_t::tick()
 
     update_revolver_pre_cock(ctx, requested_cfg.triggerbot);
 
-    // The trigger key was let go during a normal press: release it now.
     if (m_trigger_held && !m_seed_press_active && !trigger_activation_active)
     {
         if (platform::windows::bound_input().pointer(0, 0, platform::windows::pointer_action::primary_up))
@@ -376,7 +365,6 @@ void aimbot_t::tick()
         m_aim_selection_world.reset();
         m_aim_selection_target = {};
     }
-    // With an independent seed mode the seed thread presses; this trigger bot stays idle.
     const auto independent_seed = requested_cfg.triggerbot.seed_type != config::combat_profile::seed_mode::none;
     const auto trigger_requested =
         !independent_seed &&
@@ -387,7 +375,6 @@ void aimbot_t::tick()
         requested_cfg.aimbot.enabled && requested_cfg.aimbot.draw_fov &&
         requested_cfg.aimbot.fov_config.selection != config::combat_profile::fov_settings::fixed;
 
-    // Nothing else refreshes the weapon context while only the FOV ring needs it.
     if (dynamic_fov_visualization_requested && now >= m_next_visual_scan && !aimbot_requested && !trigger_requested)
         simulation::ballistics().tick();
 
@@ -399,7 +386,6 @@ void aimbot_t::tick()
         return;
     }
 
-    // A shot scheduled by the trigger bot fires on time even without a fresh target list.
     if (trigger_requested && m_trigger_shot_scheduled)
     {
         static const std::vector<game::player_snapshot> no_targets{};
@@ -448,7 +434,6 @@ void aimbot_t::tick()
                                 config::combat_profile::activation_active(cfg.aimbot.activation_mode, cfg.aimbot.key) &&
                                 !m_trigger_held && !ctx.is_reloading && ctx.clip != 0 &&
                                 (!visual_scan_due || !local_checks_blocked(cfg.aimbot.checks));
-    // The FOV indicator follows the would-be target even while the aimbot is not selecting.
     if (visual_scan_due && !aim_can_select)
     {
         auto visual_cfg = cfg;
@@ -488,4 +473,4 @@ void aimbot_t::tick()
 }
 
 
-} // namespace features::aimbot
+}

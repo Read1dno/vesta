@@ -143,4 +143,4 @@ int report(std::ostream& out, const game::attach_status& attached)
     out << "result=" << (valid_snapshot ? "SNAPSHOT_VALID" : "INCOMPLETE_SNAPSHOT") << '\n';
     return valid_snapshot ? 0 : 2;
 }
-} // namespace simulation::seed_diagnostics
+}

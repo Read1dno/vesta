@@ -279,8 +279,6 @@ void bomb_t::draw_planted_bomb(render::draw::draw_list& draw_list, const bomb_da
         return;
     }
 
-    // World-space C4 stays deliberately as small as grenade ESP. Detailed
-    // timing belongs to the independently positioned Bomb Info screen panel.
     {
         auto* draw = draw_list.m_im_draw_list;
         auto* icon_base = render::fonts().weapons_15;
@@ -690,7 +688,6 @@ void bomb_t::rebuild_safe_zone(const foundation::vec3& center, std::int32_t site
             }
         };
 
-        // Open contours first, then the remaining closed loops.
         for (std::size_t i = 0; i < m_zone_segments.size(); ++i)
         {
             const auto& segment = m_zone_segments[i];
@@ -726,4 +723,4 @@ render::draw::rgba bomb_t::lerp_color(const render::draw::rgba& a, const render:
         static_cast<std::uint8_t>(a.b + (b.b - a.b) * t), static_cast<std::uint8_t>(a.a + (b.a - a.a) * t));
 }
 
-} // namespace features::visuals
+}

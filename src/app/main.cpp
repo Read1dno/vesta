@@ -23,7 +23,6 @@
 
 namespace
 {
-// Fatal pre-window failure: say what happened and what to do; the journal has the detail.
 int fail_startup(app::startup_failure failure)
 {
     const auto text = app::describe(failure);
@@ -44,7 +43,6 @@ int run(int argc, char** argv)
     static_cast<void>(argc);
     static_cast<void>(argv);
 #endif
-    // Ordinary user process: no elevation, no token changes, no relaunch.
     ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     diagnostics::emit(diagnostics::event::startup_instance_begin);
     const app::single_instance_guard instance{};
@@ -138,7 +136,6 @@ int run(int argc, char** argv)
             return fail_startup(app::startup_failure::schema_failed);
         }
         diagnostics::emit(diagnostics::event::startup_schema_ready);
-        // Connect the game-memory adapters to the attached process before anything looks anything up.
         game::bind_memory(app::context().memory, app::context().addresses);
         game::world().set_line_of_sight(
             [](const foundation::vec3& from, const foundation::vec3& to)
@@ -146,8 +143,6 @@ int run(int argc, char** argv)
     }
 
     {
-        // Start from the curated legit profile, then overlay the user's last live
-        // cache.  Clean installs and missing/new keys therefore inherit legit.cfg.
         diagnostics::emit(diagnostics::event::startup_config_begin);
         config::apply_default_config();
         const bool profile_existed = config::storage.read_cache();
@@ -156,7 +151,6 @@ int run(int argc, char** argv)
             diagnostics::emit(diagnostics::event::startup_cache_unavailable, diagnostics::severity::warning);
             config::storage.write_cache();
         }
-        // A fresh installation shows the in-game guide once; a returning user is not greeted again.
         config::first_run::evaluate(profile_existed, platform::windows::runtime_storage::paths().configs);
         diagnostics::emit(diagnostics::event::startup_scripting_begin);
         if (!session.initialize_scripting())
@@ -183,12 +177,10 @@ int run(int argc, char** argv)
         return completed && !session.failed() ? EXIT_SUCCESS : EXIT_FAILURE;
     }
 }
-} // namespace
+}
 
 int main(int argc, char** argv)
 {
-    // DLLs load from System32 only, never from the folder vesta.exe was started from: a downloaded executable often
-    // sits next to files nobody checked. The imports resolved before main are covered by /DEPENDENTLOADFLAG.
     ::SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     auto& journal = diagnostics::process_journal();
     if (!journal.start())

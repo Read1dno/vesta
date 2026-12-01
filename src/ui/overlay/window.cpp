@@ -105,7 +105,7 @@ BOOL CALLBACK enum_window(const HWND window, const LPARAM parameter)
     return left.left == right.left && left.top == right.top && left.right == right.right && left.bottom == right.bottom;
 }
 
-} // namespace
+}
 
 window_tracker::~window_tracker()
 {
@@ -239,8 +239,6 @@ bool window_tracker::poll(update& result)
 
     if (m_visibility_pending.exchange(false, std::memory_order_acq_rel))
     {
-        // MINIMIZESTART/HIDE/foreground-loss must detach in the callback's first
-        // message-loop pass even if Win32 has not updated IsIconic/placement yet.
         const bool visible = !force_hidden && calculate_visibility();
         result.visibility_changed = visible != m_visible;
         m_visible = visible;
@@ -251,8 +249,6 @@ bool window_tracker::poll(update& result)
                              ::GetWindow(m_target, GW_HWNDPREV) != m_overlay;
     if (!m_overlay_in_band && m_target && m_visible && now >= m_next_z_order_repair_tick)
     {
-        // Auditing is cheap; SetWindowPos is issued only when another window has
-        // actually entered the slot between CS2 and the overlay.
         result.z_order_changed =
             result.z_order_changed || (m_overlay && ::GetWindow(m_target, GW_HWNDPREV) != m_overlay);
         m_next_z_order_repair_tick = now + 1000;
@@ -268,7 +264,6 @@ void window_tracker::place_overlay() const
         return;
 
     HWND insert_after = ::GetWindow(m_target, GW_HWNDPREV);
-    // A band window is already above every desktop-band window; never reorder it against the game.
     const bool z_order_is_current = m_overlay_in_band || insert_after == m_overlay;
     if (!insert_after)
     {
@@ -460,8 +455,6 @@ bool window_tracker::calculate_visibility() const
     if (foreground_process != m_process_id)
         return false;
 
-    // Minimized windows use a sentinel near -32000 even briefly after foreground
-    // has returned. Never treat that intermediate DXGI restore state as ready.
     constexpr LONG minimized_sentinel = -30000;
     if (m_client.left <= minimized_sentinel || m_client.top <= minimized_sentinel)
         return false;
@@ -538,4 +531,4 @@ void window_tracker::remove_hooks()
     m_minimize_hook = nullptr;
     m_cloak_hook = nullptr;
 }
-} // namespace ui
+}

@@ -1,4 +1,5 @@
 #include <scripting/native_files.hpp>
+#include <scripting/trusted_source.hpp>
 #include <platform/windows/data_paths.hpp>
 #include <array>
 #include <cerrno>
@@ -16,8 +17,6 @@ namespace scripting::native_files
 {
 namespace
 {
-// C++ work finishes before any error-raising Lua API call. Lua callbacks below
-// keep only POD locals; native FILEs close before stack allocation/error paths.
 FILE* open_utf8(const char* filename, const char* mode) noexcept
 {
     constexpr std::size_t maximum_utf8_path = 32767u * 4u;
@@ -33,8 +32,6 @@ FILE* open_utf8(const char* filename, const char* mode) noexcept
     {
         auto path = platform::windows::data_storage::extended_path(std::filesystem::u8path(filename));
         path.make_preferred();
-        // Modes were validated by the Lua-facing caller. Collapse repeated
-        // binary flags instead of allocating a script-controlled mode string.
         std::array<wchar_t, 4> wide_mode{};
         wide_mode[0] = static_cast<wchar_t>(mode[0]);
         std::size_t source = 1, destination = 1;
@@ -125,8 +122,6 @@ bool find_source(lua_State* state, const char* name, const char* path, const cha
         name = luaL_gsub(state, name, separator, directory_separator);
     luaL_Buffer names;
     luaL_buffinit(state, &names);
-    // The '?' in a leading Windows namespace is not a module placeholder.
-    // Template payloads and the aggregate buffer remain Lua-allocator-owned.
     for (const char* start = path;;)
     {
         const auto length = std::strcspn(start, ";");
@@ -339,17 +334,17 @@ int io_lines(lua_State* state)
     lua_pushnil(state);
     lua_pushnil(state);
     lua_pushvalue(state, file_index);
-    return 4; // Lua 5.4 generic-for closes the file on early break/error.
+    return 4;
 }
 
-} // namespace
+}
 
 int loadfile(lua_State* state, const char* filename, const char* mode)
 {
     if (!filename)
         return luaL_loadfilex(state, nullptr, mode);
     const int filename_index = lua_gettop(state) + 1;
-    lua_pushfstring(state, "@%s", filename); // Lua-owned name; no native file yet.
+    lua_pushfstring(state, "@%s", filename);
     source_reader reader;
     reader.file = open_utf8(filename, "r");
     if (!reader.file)
@@ -380,6 +375,15 @@ int loadfile(lua_State* state, const char* filename, const char* mode)
         return file_error(state, filename_index, "read", error ? error : EIO);
     }
     lua_remove(state, filename_index);
+    return status;
+}
+int load_text_buffer(lua_State* state, std::string_view source, const char* filename)
+{
+    const int name_index = lua_gettop(state) + 1;
+    const auto* name = lua_pushfstring(state, "@%s", filename);
+    const auto chunk = sandbox::detail::lua_text_chunk(source);
+    const int status = luaL_loadbufferx(state, chunk.empty() ? "" : chunk.data(), chunk.size(), name, "t");
+    lua_remove(state, name_index);
     return status;
 }
 void install(lua_State* state)
@@ -428,4 +432,4 @@ void install(lua_State* state)
     }
     lua_settop(state, top);
 }
-} // namespace scripting::native_files
+}

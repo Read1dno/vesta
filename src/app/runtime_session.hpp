@@ -8,7 +8,6 @@ namespace app
 {
 struct context_t;
 
-// Main-thread owner; workers may request shutdown but never join themselves.
 class runtime_session final
 {
 public:
@@ -30,10 +29,9 @@ private:
     context_t& m_context;
     std::stop_source m_source;
     platform::windows::stop_signal m_stop;
-    // Destroy/join workers before closing their shared wake event.
     foundation::thread_group m_workers;
     bool m_quiesced{};
     bool m_scripting_constructed{};
     bool m_trace_started{};
 };
-} // namespace app
+}

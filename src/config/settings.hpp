@@ -37,11 +37,8 @@ inline void publish_runtime_snapshot()
 }
 
 nlohmann::json build_config_json();
-// Decodes the known sections of a settings object into `into`; throws on a value of the wrong type. Sections and
-// fields the document does not mention keep the values `into` already has.
 void decode_config_json(const nlohmann::json& document, runtime_snapshot& into);
-// Decodes into a copy and commits only a fully decoded document.
 void apply_config_json(const nlohmann::json& document);
 bool apply_default_config();
 
-} // namespace config
+}

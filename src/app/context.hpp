@@ -19,7 +19,6 @@ struct context_t
     platform::windows::process_session process{};
     game::module_catalog modules{};
     game::address_catalog addresses{};
-    // What the game-memory adapters need, bound to the objects above; they never reach for this context.
     game::memory_services memory{process, modules, diagnostics};
     ui::overlay_t overlay{};
     ui::menu_t menu{};
@@ -31,4 +30,4 @@ inline context_t& context()
     return instance;
 }
 
-} // namespace app
+}

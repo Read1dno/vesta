@@ -22,7 +22,6 @@ struct panel_layout
     [[nodiscard]] explicit operator bool() const { return width && height && x && y && visible; }
 };
 
-// Connects the signature probes to the process they scan; until then every probe reports "unavailable".
 void bind(const memory_services& services) noexcept;
 
 [[nodiscard]] std::uint32_t shot_punch_offset();
@@ -31,4 +30,4 @@ void bind(const memory_services& services) noexcept;
 [[nodiscard]] panel_layout panel(std::uintptr_t ui);
 [[nodiscard]] std::uintptr_t hud_element(std::string_view name);
 
-} // namespace game::compatibility
+}

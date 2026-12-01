@@ -21,7 +21,7 @@ private:
 
 const absent_presentation g_absent{};
 std::atomic<const presentation*> g_bound{};
-} // namespace
+}
 
 void bind_presentation(const presentation& implementation) noexcept
 {
@@ -33,4 +33,4 @@ const presentation& bound_presentation() noexcept
     const auto* bound = g_bound.load(std::memory_order_acquire);
     return bound ? *bound : g_absent;
 }
-} // namespace render
+}

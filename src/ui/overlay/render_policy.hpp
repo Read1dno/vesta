@@ -16,7 +16,6 @@ struct feature_plan
 }
 [[nodiscard]] constexpr std::uint32_t pose_sample_limit(bool limited, std::uint32_t fps) noexcept
 {
-    // A capped render loop already bounds RPM; uncapped rendering must not poll at 1000 Hz.
     return limited && fps > 0 && fps <= 240 ? 0u : 240u;
 }
-} // namespace ui
+}

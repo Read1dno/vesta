@@ -37,8 +37,6 @@ void crosshair_t::on_render(render::draw::draw_list& draw_list)
             const auto first_hit = simulation::collision().trace_ray(eye_pos, eye_pos + forward * range);
             if (first_hit.hit)
             {
-                // A wall is in the way: green only if it can be shot through for
-                // enough damage, red otherwise.
                 auto pen_damage{0.0f};
                 const auto can_pen = simulation::ballistics().pen().can(eye_pos, forward, pen_damage);
                 crosshair_color = (can_pen && pen_damage >= cfg.penetration_min_damage) ? cfg.penetration_color_yes
@@ -46,7 +44,6 @@ void crosshair_t::on_render(render::draw::draw_list& draw_list)
             }
             else
             {
-                // Clear line of sight - a normal shot lands, so show the "yes" colour.
                 crosshair_color = cfg.penetration_color_yes;
             }
         }
@@ -83,8 +80,6 @@ void crosshair_t::on_render(render::draw::draw_list& draw_list)
 
     if (cfg.lines && length > 0.0f)
     {
-        // Arms are measured outward from the centre bar's own edges, so the
-        // pattern stays symmetric about the centre pixel at any thickness.
         push(center_lo_x - gap - length, center_lo_y, center_lo_x - gap, center_hi_y);
         push(center_hi_x + gap, center_lo_y, center_hi_x + gap + length, center_hi_y);
 
@@ -117,4 +112,4 @@ void crosshair_t::on_render(render::draw::draw_list& draw_list)
     }
 }
 
-} // namespace features::visuals
+}

@@ -40,7 +40,7 @@ namespace
     return std::nullopt;
 }
 
-} // namespace
+}
 
 input_binding configured_input_bindings::resolve(const input_action action)
 {
@@ -146,4 +146,4 @@ bool configured_input_bindings::text_entry_active()
     return m_chat_active;
 }
 
-} // namespace game
+}

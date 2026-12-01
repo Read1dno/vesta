@@ -24,7 +24,7 @@ detail::pose_identity pose_context(const local_snapshot& local, const std::share
             local.view_team,
             local.team_mode};
 }
-} // namespace
+}
 
 void player_pose_sampler::set_presentation_state(const bool active, const std::uint32_t sample_rate)
 {
@@ -46,7 +46,6 @@ void player_pose_sampler::set_presentation_state(const bool active, const std::u
 
 std::shared_ptr<const player_pose_frame> player_pose_sampler::acquire_for_presentation()
 {
-    // Single producer: only the render thread samples, after all frame pacing waits.
     if (!(m_presentation.load(std::memory_order_acquire) & 1u))
         return {};
     const auto now = std::chrono::steady_clock::now();
@@ -158,4 +157,4 @@ void player_pose_sampler::sample_once()
     m_latest.store(std::move(frame), std::memory_order_release);
 }
 
-} // namespace game
+}

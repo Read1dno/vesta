@@ -14,4 +14,4 @@ void fov_row(int& fixed_fov, config::combat_profile::fov_settings& fov, bool& dr
 void humanizer_row(int& amount, int& smoothing, config::combat_profile::humanizer_settings& humanizer);
 void multipoint_row(bool& enabled, config::combat_profile::multipoint_settings& settings);
 void rcs_row(config::combat_profile::rcs_settings& rcs);
-} // namespace ui::menu::combat
+}

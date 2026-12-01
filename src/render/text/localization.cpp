@@ -13,16 +13,17 @@ namespace
 const std::unordered_map<std::string_view, const char*>& russian()
 {
     static const std::unordered_map<std::string_view, const char*> table{
-        // --- navigation -------------------------------------------------
         {"Aimbot", "Аим"},
         {"Triggerbot", "Триггер"},
         {"Visuals", "Визуалы"},
         {"Misc", "Разное"},
 
-        // --- config and script libraries ---------------------------------
         {"Click again to confirm", "Нажмите ещё раз"},
         {"Hide settings", "Скрыть настройки"},
         {"Reloaded", "Перезагружено"},
+        {"Reload requested", "Запрошена перезагрузка"},
+        {"Profile folder", "Папка профилей"},
+        {"Script settings", "Настройки скрипта"},
         {"Link copied", "Ссылка скопирована"},
         {"Sandbox", "Песочница"},
         {"CONFIGS", "КОНФИГИ"},
@@ -82,8 +83,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Last session crashed", "Прошлый сеанс завершился сбоем"},
 
 
-        // --- map geometry status ----------------------------------------
-        // --- system notices (top-left plate) ----------------------------
         {"Map geometry was not found for this map. Penetration and wall checks are off.",
          "Геометрия карты не найдена. Проверки пробиваемости и стен отключены."},
         {"Map geometry failed to load. Penetration and wall checks are off.",
@@ -154,7 +153,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"First-run Guide", "Гайд первого запуска"},
         {"Show Again", "Показать снова"},
 
-        // --- weapon group tabs ------------------------------------------
         {"Global", "Общие"},
         {"Pistol", "Пистолеты"},
         {"SMG", "ПП"},
@@ -163,18 +161,14 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Sniper", "Снайперки"},
         {"Heavy", "Пулемёты"},
 
-        // --- combat cards -----------------------------------------------
         {"TARGETING", "НАВЕДЕНИЕ"},
         {"PENETRATION", "ПРОБИТИЕ"},
         {"VISUALIZATION", "ОТОБРАЖЕНИЕ"},
         {"TRIGGERBOT CORE", "ТРИГГЕР"},
         {"ADVANCED MODE", "РАСШИРЕННЫЙ"},
-        // This card holds Auto Stop / Early Auto Stop -- it is about stopping
-        // before the shot, not about the movement features in Misc.
         {"MOVEMENT", "АВТОСТОП"},
         {"OVERRIDE SETTINGS", "ПЕРЕОПРЕДЕЛЕНИЕ"},
 
-        // --- combat rows ------------------------------------------------
         {"Master Switch", "Включить"},
         {"Activation", "Активация"},
         {"Activation Mode", "Режим активации"},
@@ -294,8 +288,23 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Randomize (+-)", "Рандом (±)"},
         {"Inherit Global Settings", "Как в общих"},
 
-        // --- shared option values ---------------------------------------
         {"Advanced", "Расширенный"},
+        {"Save, load and organise profiles", "Сохранение и загрузка профилей"},
+        {"Saved profiles", "Сохранённые профили"},
+        {"Manage scripts and their controls", "Управление скриптами и их настройками"},
+        {"Installed scripts", "Установленные скрипты"},
+        {"Loadout shortcut", "Код слота в раскладке"},
+        {"Press a key", "Нажмите клавишу"},
+        {"Release keys", "Отпустите клавиши"},
+        {"Keyboard only", "Только клавиатура"},
+        {"Reserved key", "Клавиша занята"},
+        {"Also assigned to", "Также назначена на"},
+        {"Restore default game binds?", "Вернуть стандартные кнопки игры?"},
+        {"Restore defaults", "Вернуть стандартные"},
+        {"Cancel", "Отмена"},
+        {"Esc cancels; Delete clears", "Esc — отменить; Delete — снять назначение"},
+        {"Esc cancels; Delete clears; click here to assign M1",
+         "Esc — отменить; Delete — снять назначение; щелчок по полю — назначить M1"},
         {"None", "Нет"},
         {"All", "Все"},
         {"Restricted", "Ограниченный"},
@@ -305,7 +314,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Arms", "Руки"},
         {"Legs", "Ноги"},
 
-        // --- visuals tabs -----------------------------------------------
         {"Players", "Игроки"},
         {"Items", "Дроп"},
         {"Projectiles", "Гранаты"},
@@ -314,7 +322,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"World", "Мир"},
         {"Crosshair", "Прицел"},
 
-        // --- expanded radar / crosshair ---------------------------------
         {"Player Names", "Имена игроков"},
         {"Player Health", "Здоровье игроков"},
         {"Player Armor", "Броня игроков"},
@@ -342,7 +349,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Outline Color", "Цвет обводки"},
         {"Outline Thickness", "Толщина обводки"},
 
-        // --- player esp -------------------------------------------------
         {"MASTER", "ОСНОВНОЕ"},
         {"BOUNDING BOX", "БОКС"},
         {"DETAILS", "ИНФА"},
@@ -423,7 +429,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Body Hitbox Color", "Цвет: тело"},
         {"Fill Alpha", "Прозрачность"},
 
-        // --- chams materials --------------------------------------------
         {"Material", "Материал"},
         {"Color", "Цвет"},
         {"Wireframe", "Сетка"},
@@ -444,7 +449,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Water Flow", "Вода"},
         {"Glossy", "Глянец"},
 
-        // --- item esp ---------------------------------------------------
         {"SETTINGS", "НАСТРОЙКИ"},
         {"FILTERS", "ФИЛЬТРЫ"},
         {"Enable Item ESP", "Включить ESP дропа"},
@@ -458,7 +462,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Grenades", "Гранаты"},
         {"Utility", "Утилити"},
 
-        // --- projectile esp ---------------------------------------------
         {"VISUAL ELEMENTS", "ЭЛЕМЕНТЫ"},
         {"COLORS", "ЦВЕТА"},
         {"Enable Projectiles", "Включить ESP гранат"},
@@ -482,7 +485,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Molotov", "Молик"},
         {"Decoy", "Декой"},
 
-        // --- bomb esp ---------------------------------------------------
         {"STATES", "СОСТОЯНИЯ"},
         {"SAFE ZONE (BAKED)", "БЕЗОПАСНАЯ ЗОНА"},
         {"Enable Bomb ESP", "Включить ESP бомбы"},
@@ -500,7 +502,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Gradient Bands", "Изолинии"},
         {"Band Step", "Шаг изолиний"},
 
-        // --- radar / world ----------------------------------------------
         {"RADAR OVERLAY", "РАДАР"},
         {"Overlay Enemy Markers", "Метки врагов"},
         {"Enable Visual No Flash", "Включить No Flash"},
@@ -513,7 +514,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Surface Color", "Цвет поверхностей"},
         {"Line Width", "Толщина линий"},
 
-        // --- crosshair --------------------------------------------------
         {"CROSSHAIR SETTINGS", "ПРИЦЕЛ"},
         {"Enable Crosshair", "Включить прицел"},
         {"Draw Dot", "Точка"},
@@ -528,7 +528,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Can Penetrate", "Пробьёт"},
         {"Cannot Penetrate", "Не пробьёт"},
 
-        // --- misc tabs --------------------------------------------------
         {"General", "Общее"},
         {"Movement", "Мувмент"},
         {"Effects", "Эффекты"},
@@ -555,7 +554,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Reload Script", "Перезагрузить скрипт"},
         {"Reload", "Перезагрузить"},
 
-        // --- misc: general ----------------------------------------------
         {"AUTOMATION", "АВТОМАТИЗАЦИЯ"},
         {"Auto Accept Match", "Автопринятие матча"},
         {"GRENADES", "ГРАНАТЫ"},
@@ -691,7 +689,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Language", "Язык"},
         {"DPI Scale", "Масштаб DPI"},
 
-        // --- misc: movement ---------------------------------------------
         {"BUNNY HOP", "BUNNY HOP"},
         {"EDGE JUMP", "EDGE JUMP"},
         {"Enable Bunny Hop", "Включить Bunny Hop"},
@@ -708,7 +705,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Reset", "Сбросить"},
 
 
-        // --- misc: effects ----------------------------------------------
         {"BULLET TRACERS", "ТРАССЕРЫ"},
         {"Enable Bullet Tracers", "Включить трассеры"},
         {"Tracer Color", "Цвет трассера"},
@@ -721,7 +717,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Fade Near", "Затухание вблизи"},
         {"Fade Far", "Затухание вдали"},
 
-        // --- misc: overlay ----------------------------------------------
         {"CAPTURE", "ЗАХВАТ ЭКРАНА"},
         {"OBS Bypass", "Обход OBS"},
         {"WATERMARK", "ВОТЕРМАРКА"},
@@ -762,7 +757,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"  third person", "  от третьего лица"},
         {"  free camera", "  свободная камера"},
 
-        // --- misc: configs ----------------------------------------------
         {"CFG FILE", "КОНФИГ"},
         {"DIAGNOSTICS", "ДИАГНОСТИКА"},
         {"Diagnostic Report", "Отчёт диагностики"},
@@ -783,7 +777,6 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Open CFG", "Загрузить"},
         {"Browse...", "Обзор..."},
 
-        // --- esp editor -------------------------------------------------
         {"ESP EDITOR", "РЕДАКТОР ESP"},
         {"PREVIEW UNAVAILABLE", "ПРЕДПРОСМОТР НЕДОСТУПЕН"},
 
@@ -823,14 +816,12 @@ const std::unordered_map<std::string_view, const char*>& russian()
         {"Insta Window (no autothrow)", "Insta Window (без автоброска)"},
         {"Insta Long Door (no autothrow)", "Insta Long Door (без автоброска)"},
 
-        // Fallback tokens, used for any combination not spelled out above.
         {"Jump", "Прыжок"},
         {"Crouch", "Присед"},
         {"Run", "Бег"},
         {"Walk", "Шаг"},
         {"Step", "Шаг"},
         {"Forward", "Вперёд"},
-        // The source table spells these wrong; kept verbatim as keys.
         {"Trhow", "Бросок"},
         {"Thorw", "Бросок"},
         {"Throwv", "Бросок"},
@@ -839,7 +830,7 @@ const std::unordered_map<std::string_view, const char*>& russian()
     return table;
 }
 
-} // namespace
+}
 
 id current()
 {
@@ -876,4 +867,4 @@ std::string_view tr(std::string_view english)
     return it == table.end() ? english : std::string_view{it->second};
 }
 
-} // namespace render::localization
+}

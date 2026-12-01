@@ -34,7 +34,6 @@ struct mesh_leaf_map
 
 inline constexpr std::size_t remote_array_budget = 64 * 1024 * 1024;
 
-// A tree node may have only one parent, including in a torn remote snapshot.
 class traversal_guard
 {
 public:
@@ -98,4 +97,4 @@ private:
     return result;
 }
 
-} // namespace simulation::detail
+}

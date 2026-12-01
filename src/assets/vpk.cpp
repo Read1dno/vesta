@@ -20,8 +20,6 @@ namespace
 
 constexpr std::uint32_t k_vpk_signature{0x55AA1234};
 
-// Reads a NUL-terminated string out of the directory tree, advancing the
-// cursor past the terminator.
 [[nodiscard]] bool read_cstring(const std::vector<std::uint8_t>& buf, std::size_t& cursor, std::string& out)
 {
     const auto start = cursor;
@@ -75,8 +73,6 @@ template<typename T>
     return std::string{buffer};
 }
 
-// libraryfolders.vdf is a small keyvalues file; every library shows up as a
-// "path" entry. Full VDF parsing is overkill just to collect those.
 [[nodiscard]] std::vector<std::string> steam_libraries(const std::string& steam_path)
 {
     std::vector<std::string> libraries{};
@@ -117,7 +113,6 @@ template<typename T>
 
         auto value = line.substr(open_quote + 1, close_quote - open_quote - 1);
 
-        // VDF escapes backslashes; collapse them back to a real path.
         std::string unescaped{};
         unescaped.reserve(value.size());
         for (std::size_t i = 0; i < value.size(); ++i)
@@ -157,7 +152,6 @@ template<typename T>
             if (::QueryFullProcessImageNameW(process, 0, image, &length))
             {
                 auto directory = std::filesystem::path{std::wstring_view{image, length}};
-                // .../game/bin/win64/cs2.exe -> .../game
                 result = directory.parent_path().parent_path().parent_path();
             }
             ::CloseHandle(process);
@@ -169,7 +163,7 @@ template<typename T>
     return result;
 }
 
-} // namespace
+}
 
 std::string vpk_archive::locate_cs2_pak()
 {
@@ -220,8 +214,6 @@ std::string vpk_archive::locate_map_vpk(const std::string& map_name)
         }
     }
 
-    // Workshop maps: the archive is named after the workshop id, so look inside the archives instead. The index is
-    // built once per process and reused; only the map loader thread asks for maps.
     static workshop_map_index workshop{};
     return workshop.find(workshop_content_roots(), map_name);
 }
@@ -235,7 +227,6 @@ std::vector<std::filesystem::path> vpk_archive::workshop_content_roots()
         if (std::find(roots.begin(), roots.end(), content) == roots.end())
             roots.push_back(std::move(content));
     };
-    // game -> "Counter-Strike Global Offensive" -> "common" -> "steamapps"
     if (const auto game = running_cs2_game_directory(); !game.empty())
         add(game.parent_path().parent_path().parent_path());
     for (const auto& library : steam_libraries(steam_path_from_registry()))
@@ -245,7 +236,6 @@ std::vector<std::filesystem::path> vpk_archive::workshop_content_roots()
 
 bool vpk_archive::open(const std::string& dir_vpk_path)
 {
-    // '|' cannot appear in a Windows file name, so it safely separates the outer archive from the entry.
     if (const auto bar = dir_vpk_path.rfind('|'); bar != std::string::npos)
         return open_embedded(dir_vpk_path.substr(0, bar), dir_vpk_path.substr(bar + 1));
     return open_selected(dir_vpk_path, {});
@@ -257,7 +247,6 @@ bool vpk_archive::open_embedded(const std::string& outer_dir_vpk_path, const std
     if (!outer.open_selected(outer_dir_vpk_path, {inner_path}))
         return false;
     const auto* record = outer.find(inner_path);
-    // The inner archive must be one contiguous blob; bytes stored in the directory itself would split it.
     if (!record || record->length == 0 || !record->preload.empty())
         return false;
 
@@ -312,7 +301,6 @@ bool vpk_archive::open_at(const std::string& dir_vpk_path, const std::uint64_t b
         return false;
     }
 
-    // v1 has a 12-byte header, v2 adds four more fields before the tree.
     const std::uint32_t header_size = version == 1 ? 12u : 28u;
     if (version != 1 && version != 2)
     {
@@ -335,8 +323,6 @@ bool vpk_archive::open_at(const std::string& dir_vpk_path, const std::uint64_t b
     for (const auto& path : archive_paths)
         selected.emplace(path);
 
-    // Tree layout: extension \0 { directory \0 { filename \0 <entry> } }, each
-    // level terminated by an empty string.
     std::size_t cursor{0};
     while (cursor < tree.size())
     {
@@ -383,7 +369,6 @@ bool vpk_archive::open_at(const std::string& dir_vpk_path, const std::uint64_t b
                     cursor += preload_size;
                 }
 
-                // A single space stands in for the archive root.
                 auto full = directory == " " ? name + "." + extension : directory + "/" + name + "." + extension;
 
                 if (selected.empty() || selected.contains(full))
@@ -433,8 +418,6 @@ std::vector<std::uint8_t> vpk_archive::read(const entry& e) const
         return out;
     }
 
-    // 0x7FFF means the payload lives in the directory file after the tree;
-    // anything else indexes a numbered archive part.
     std::string source{};
     std::uint64_t seek{};
 
@@ -477,4 +460,4 @@ std::vector<std::uint8_t> vpk_archive::read(const entry& e) const
     return out;
 }
 
-} // namespace assets
+}

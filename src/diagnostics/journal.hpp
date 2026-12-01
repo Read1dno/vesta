@@ -12,7 +12,6 @@ namespace diagnostics
 {
 struct journal_options
 {
-    // Empty selects %TEMP%\vesta\logs on the writer.
     std::filesystem::path directory;
     std::size_t file_bytes{64 * 1024};
     std::wstring writer_gate{L"Local\\VestaDiagnosticJournal-v1"};
@@ -45,8 +44,6 @@ public:
     journal(const journal&) = delete;
     journal& operator=(const journal&) = delete;
 
-    // Start/stop only on the owner; the object outlives all producer calls.
-    // Producers never wait for queue space, a lock or filesystem work.
     [[nodiscard]] bool start() noexcept;
     [[nodiscard]] bool start(journal_options options) noexcept;
     void stop() noexcept;
@@ -80,4 +77,4 @@ private:
 [[nodiscard]] journal& process_journal() noexcept;
 void emit(event id, severity level = severity::information, code_domain domain = code_domain::none,
           std::uint32_t code = 0, subject owner = subject::application) noexcept;
-} // namespace diagnostics
+}

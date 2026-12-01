@@ -11,7 +11,6 @@
 
 namespace simulation
 {
-// Cache-tail compatibility reader; this does not establish the time of a future shot.
 template<class Reader>
 std::optional<foundation::vec3> read_cached_punch(Reader& reader, std::uintptr_t pawn, std::ptrdiff_t services_offset)
 {
@@ -70,7 +69,6 @@ std::optional<foundation::vec3> read_cached_punch(Reader& reader, std::uintptr_t
             if (!reader.copy(tails[i], &after_value, sizeof(after_value)) || values[i] != after_value)
                 return {};
         }
-    // Validate both tracks together, including their base epochs and in-place cache rewrites.
     if (!reader.copy(services + start, after.data(), after.size()) || before != after)
         return {};
     std::uintptr_t after_services{};
@@ -82,4 +80,4 @@ std::optional<foundation::vec3> read_cached_punch(Reader& reader, std::uintptr_t
     result *= 2.0f;
     return valid(result) ? std::optional{result} : std::nullopt;
 }
-} // namespace simulation
+}

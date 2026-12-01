@@ -23,7 +23,6 @@ class nade_helper_t
 public:
     void on_render(render::draw::draw_list& draw_list);
     void tick();
-    // True while a lineup throw drives the movement keys; other movement features stand back.
     [[nodiscard]] bool movement_taken() const noexcept { return m_movement_taken.load(std::memory_order_acquire); }
 
 private:
@@ -39,8 +38,6 @@ private:
 
     using owned_control = input_lifecycle::owned_control;
 
-    // Detached copy of one table row. Strings point into the generated
-    // constexpr table, so they outlive any use of this struct.
     struct lineup_view
     {
         const char* name{};
@@ -56,12 +53,8 @@ private:
         float distance{};
     };
 
-    // Pure with respect to feature state: both the render and combat threads
-    // call it so their idea of "nearest lineup" cannot drift apart.
     [[nodiscard]] bool collect(const foundation::vec3& player_pos, std::vector<lineup_view>& out) const;
     [[nodiscard]] static std::uint8_t resolve_kind(std::uintptr_t weapon_vdata);
-    // Index of the lineup nearest the crosshair among those armed at the
-    // player's current stand point, or -1 when none are.
     [[nodiscard]] int select_armed(const std::vector<lineup_view>& lineups, const foundation::vec3& view_angles) const;
     [[nodiscard]] bool execution_position_ready(const lineup_view& lineup, const foundation::vec3& player_pos) const;
     void reset_lock();
@@ -77,15 +70,10 @@ private:
     void release_movement(bool include_jump = true);
     void release_attacks();
     void cancel_throw(bool latch);
-    // False during freeze time, the team intro, a paused match or with the buy menu open.
     [[nodiscard]] bool gameplay_allows_throw(std::uintptr_t pawn);
 
-    // Human-readable "hold X, do Y, release" for the marker label, built
-    // from the parsed movement flags rather than the raw action text.
     [[nodiscard]] static std::string throw_instruction(const lineup_view& lineup);
 
-    // Shared plaque primitive: dark rounded panel, white title, dimmed
-    // subtitle, accent edge. Anchored by the top-centre of the box.
     void draw_text_plaque(render::draw::draw_list& draw_list, float center_x, float top_y, std::string_view title,
                           std::string_view subtitle, const render::draw::rgba& accent, float alpha) const;
 
@@ -126,8 +114,6 @@ private:
     std::uintptr_t m_game_rules{};
     std::chrono::steady_clock::time_point m_next_rules_scan{};
 
-    // Distance the aim marker is projected out from the eye. Only affects
-    // where the marker is drawn, never the angles that are aimed at.
     static constexpr float k_aim_marker_distance{220.0f};
 };
 
@@ -150,24 +136,17 @@ private:
     };
 
 public:
-    // What one pass over the Panorama registry saw: panels read, panels with the CUIPanel vtable, button-class
-    // panels among them, panels whose id is the accept button, and accept buttons inside the accept popup. Journaled
-    // when it changes; it tells a broken registry walk from a broken button test.
     struct scan_stats
     {
         std::uint32_t panels{}, ui_panels{}, buttons{}, accept_ids{}, accept_layout{};
         [[nodiscard]] bool operator==(const scan_stats&) const = default;
     };
 
-    // Incremental walk over the Panorama panel registry, a chunk per tick. A slot is keyed by (panel, generation):
-    // a panel is registered before its id and parent are filled in, and a freed panel can return at the same address.
     struct registry_scan
     {
         std::uint32_t cursor{};
         std::vector<std::uintptr_t> panels{};
         std::vector<std::uint32_t> generations{};
-        // Panels that appeared after the first full pass and were not recognised yet: looked at again for a few
-        // seconds. Panels present at the first pass are the baseline and are not tracked.
         std::unordered_map<std::uint32_t, std::chrono::steady_clock::time_point> young{};
         bool baseline_done{};
         std::uintptr_t best_panel{};
@@ -177,7 +156,6 @@ public:
     };
 
 private:
-    // Panorama engine, panel registry and class table, resolved once per game session.
     struct panorama;
     std::unique_ptr<panorama> m_panorama;
     std::uintptr_t m_signal_identity{};
@@ -215,8 +193,6 @@ private:
     float m_last_bunny_simulation_time{-1.0f};
     std::uintptr_t m_bunny_pawn{};
     std::chrono::steady_clock::time_point m_last_bunny_tap{};
-    // Every transition is held long enough to cross a game input sample. If a
-    // held edge-jump press survives long enough for the game to sample it.
     std::chrono::steady_clock::time_point m_last_transition{};
 };
 
@@ -236,7 +212,6 @@ inline bhop_t& bhop()
     return value;
 }
 
-// Writes the live Auto Accept resolver report for a diagnostic run; 0 when the Panorama registry was readable.
 int auto_accept_report(std::ostream& out, const game::attach_status& attached);
 
-} // namespace features::misc
+}

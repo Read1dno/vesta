@@ -16,7 +16,6 @@ struct shot_clock_evidence
     }
 };
 
-// Native wat = selected - (current + 1). Last-shot float time is only a proxy for current.
 [[nodiscard]] inline std::optional<shot_clock_evidence> infer_shot_clock(float seconds, float wat) noexcept
 {
     if (!std::isfinite(seconds) || !std::isfinite(wat) || seconds <= 0)
@@ -31,4 +30,4 @@ struct shot_clock_evidence
     return shot_clock_evidence{static_cast<double>(seconds) * 64.0 + 1.0 + wat, lower, upper,
                                static_cast<int>(std::floor(lower)), static_cast<int>(std::floor(upper))};
 }
-} // namespace simulation
+}

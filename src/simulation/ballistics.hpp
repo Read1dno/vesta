@@ -90,17 +90,14 @@ public:
         seed_window::recoil_pair seed_recoil{};
         std::chrono::steady_clock::time_point seed_snapshot_begin{}, seed_snapshot_end{};
         bool seed_snapshot_valid{};
-        // BacktrackLocalPlayer adds this pre-shot offset to the selected
-        // attack timestamp before walking the weapon-history ring.
         float wat_tick_offset;
         bool valid;
         inaccuracy_debug_data debug;
-        // Pre-shot player state for accurate inaccuracy recalculation
         foundation::vec3 velocity{};
         float velocity_length{};
         bool on_ground{};
         std::uint32_t ground_entity{};
-        bool is_walking{}; // FIX #7: Store walking state
+        bool is_walking{};
     };
 
     class penetration
@@ -198,4 +195,4 @@ inline ballistics_t& ballistics()
     return value;
 }
 
-} // namespace simulation
+}

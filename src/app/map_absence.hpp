@@ -28,4 +28,4 @@ private:
     std::optional<std::chrono::steady_clock::time_point> m_first_missing{};
 };
 
-} // namespace app
+}

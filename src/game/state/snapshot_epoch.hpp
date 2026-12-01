@@ -18,7 +18,6 @@ struct snapshot_epoch_offsets
 };
 inline bool valid_epoch(const snapshot_epoch& value) noexcept
 {
-    // Remote pawns can expose -1 here; it is not a ReadProcessMemory failure.
     return value.scene && value.bones && value.client_tick >= -1 && std::isfinite(value.simulation_time) &&
            value.simulation_time >= 0;
 }
@@ -40,4 +39,4 @@ std::optional<snapshot_epoch> read_epoch(std::uintptr_t pawn, const snapshot_epo
         return {};
     return value;
 }
-} // namespace game::detail
+}

@@ -10,7 +10,6 @@ bool resource::parse(std::vector<std::uint8_t> file_data)
     m_valid = false;
     m_data = std::move(file_data);
 
-    // header: u32 fileSize, u16 headerVersion, u16 version, u32 blockOffset, u32 blockCount
     constexpr std::size_t k_header_size{16};
     if (m_data.size() < k_header_size)
     {
@@ -31,7 +30,6 @@ bool resource::parse(std::vector<std::uint8_t> file_data)
         return false;
     }
 
-    // blockOffset is relative to its own field (file offset 8).
     const std::size_t table = 8u + block_offset;
     if (table + static_cast<std::size_t>(block_count) * 12u > m_data.size())
     {
@@ -51,7 +49,6 @@ bool resource::parse(std::vector<std::uint8_t> file_data)
         std::memcpy(&rel_offset, m_data.data() + entry + 4, 4);
         std::memcpy(&size, m_data.data() + entry + 8, 4);
 
-        // Each block's offset is likewise relative to the field holding it.
         const std::size_t absolute = entry + 4u + rel_offset;
         if (absolute + size > m_data.size())
         {
@@ -94,4 +91,4 @@ std::vector<const resource::block*> resource::find_all(const char* type) const
     return result;
 }
 
-} // namespace assets
+}

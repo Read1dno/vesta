@@ -27,9 +27,8 @@ struct pose_identity
                                             std::chrono::steady_clock::time_point timestamp,
                                             std::chrono::steady_clock::time_point now) noexcept
 {
-    // Whole-frame reuse must not outlive the existing failed-bone-read allowance.
     return valid_pose_identity(current) && sampled == current && now >= timestamp &&
            now - timestamp <= pose_fallback_lifetime;
 }
 
-} // namespace game::detail
+}

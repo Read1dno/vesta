@@ -17,9 +17,7 @@ bool module_catalog::discover(const platform::windows::process_session& process)
     physics = lookup("vphysics2.dll");
     panorama = lookup("panorama.dll");
 
-    // Panorama is optional during the earliest CS2 startup phase. Features that
-    // need it resolve it lazily once the UI module has actually loaded.
     return client && engine && input_system && tier && schema && physics;
 }
 
-} // namespace game
+}

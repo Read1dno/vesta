@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vesta VERSION 1.2.3 LANGUAGES C CXX)
+project(vesta VERSION 1.2.5 LANGUAGES C CXX)
 
 # Lua (compiled as C) reports errors with longjmp through Vesta's C++ API functions. With /EHsc MSVC assumes that
 # extern "C" functions never throw and skips the destructors of those frames, leaving locks held and memory leaked;
@@ -329,6 +329,8 @@ if(MSVC)
         "/MANIFESTUAC:level='${VESTA_MANIFEST_LEVEL}' uiAccess='${VESTA_MANIFEST_UIACCESS}'"
         # Imported DLLs are looked up in System32 only (LOAD_LIBRARY_SEARCH_SYSTEM32), not next to the executable.
         /DEPENDENTLOADFLAG:0x800
+        # Keep incremental linker state out of the final EXE/PDB directory.
+        "/ILK:${CMAKE_CURRENT_BINARY_DIR}/vesta-$<CONFIG>.ilk"
         $<$<CONFIG:Debug>:/DEBUG>
         $<$<CONFIG:Release>:/LTCG;/OPT:REF;/OPT:ICF;/DEBUG:FULL>
         $<$<CONFIG:Release>:/SUBSYSTEM:WINDOWS>
@@ -342,19 +344,22 @@ else()
     )
 endif()
 
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/build/bin")
-foreach(config DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_${config} "${CMAKE_SOURCE_DIR}/build/bin")
-endforeach()
+# Keep the release drop clean. Named candidates (including profile and the
+# locked-executable fallback) belong to their own build tree's staging directory.
+if(VESTA_OUTPUT_NAME STREQUAL "vesta")
+    set(vesta_output_dir "${CMAKE_SOURCE_DIR}/build/bin")
+else()
+    set(vesta_output_dir "${CMAKE_BINARY_DIR}/out")
+endif()
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/build/bin"
-    PDB_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/build/bin"
+    RUNTIME_OUTPUT_DIRECTORY "${vesta_output_dir}"
+    PDB_OUTPUT_DIRECTORY "${vesta_output_dir}"
 )
 foreach(config DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
     set_target_properties(${PROJECT_NAME} PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY_${config} "${CMAKE_SOURCE_DIR}/build/bin"
-        PDB_OUTPUT_DIRECTORY_${config} "${CMAKE_SOURCE_DIR}/build/bin"
+        RUNTIME_OUTPUT_DIRECTORY_${config} "${vesta_output_dir}"
+        PDB_OUTPUT_DIRECTORY_${config} "${vesta_output_dir}"
     )
 endforeach()
 

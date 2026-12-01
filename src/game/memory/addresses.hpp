@@ -19,4 +19,4 @@ public:
     std::uintptr_t auto_accept{};
 };
 
-} // namespace game
+}

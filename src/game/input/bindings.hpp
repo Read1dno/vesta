@@ -70,4 +70,4 @@ inline configured_input_bindings& input_bindings()
     return value;
 }
 
-} // namespace game
+}

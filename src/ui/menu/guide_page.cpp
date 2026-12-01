@@ -37,7 +37,6 @@ ImU32 faded(const ImVec4& color, float alpha)
     return packed(ImVec4{color.x, color.y, color.z, color.w * alpha});
 }
 
-// Frame-rate independent exponential approach used for hover and indicator animations.
 void relax(float& value, float target, float delta_time, float rate = 16.0f)
 {
     value += (target - value) * (1.0f - std::exp(-rate * delta_time));
@@ -49,7 +48,6 @@ void card(ImDrawList* draw, ImVec2 min, ImVec2 max, float alpha, float emphasis 
     draw->AddRect(min, max, faded({1.0f, 1.0f, 1.0f, 0.07f + 0.05f * emphasis}, alpha), 12.0f);
 }
 
-// Plain pill button in the menu palette. The primary one carries the accent.
 bool guide_button(const char* label, float width, bool primary)
 {
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 10.0f);
@@ -66,7 +64,6 @@ bool guide_button(const char* label, float width, bool primary)
     return pressed;
 }
 
-// Drop-down in the look of the menu's own select rows: control, chevron, blurred popup with a check on the chosen row.
 void key_select(const char* label, std::uint16_t current, std::uint16_t& chosen, float width)
 {
     namespace pw = platform::windows;
@@ -102,7 +99,7 @@ void key_select(const char* label, std::uint16_t current, std::uint16_t& chosen,
     draw->AddText({min.x + 12.0f, min.y + (control_height - ImGui::GetFontSize()) * 0.5f}, faded(k_text_main, alpha),
                   text);
     draw_dropdown_chevron(draw, {max.x - 15.0f, min.y + control_height * 0.5f},
-                          faded(mix(k_text_muted, k_text_main, std::max(hover_t, open_t)), alpha), open_t);
+                          faded(mix(k_text_muted, k_text_main, std::max(hover_t, open_t)), alpha));
 
     const auto choices = config::lifecycle_key_choices();
     const auto shown = std::min(choices.size(), visible_options);
@@ -128,7 +125,6 @@ void key_select(const char* label, std::uint16_t current, std::uint16_t& chosen,
         auto* popup_draw = ImGui::GetWindowDrawList();
         popup_draw->PushClipRectFullScreen();
         soft_shadow(popup_draw, popup_min, popup_max, 10.0f, {0.0f, 6.0f}, 12.0f, {0.0f, 0.0f, 0.0f, 1.0f}, 0.72f);
-        // Under the translucent surface: the text of the page below must not show through the list.
         popup_draw->AddRectFilled(popup_min, popup_max, IM_COL32(13, 13, 18, 235), 10.0f);
         draw_popup_surface(popup_draw, popup_min, popup_max, 10.0f);
         popup_draw->PopClipRect();
@@ -169,7 +165,6 @@ void key_select(const char* label, std::uint16_t current, std::uint16_t& chosen,
     ImGui::PopID();
 }
 
-// A key shown as a small cap; returns its width.
 float keycap(ImDrawList* draw, ImVec2 position, const char* name, float alpha)
 {
     const auto size = ImGui::CalcTextSize(name);
@@ -180,7 +175,6 @@ float keycap(ImDrawList* draw, ImVec2 position, const char* name, float alpha)
     return max.x - position.x;
 }
 
-// Scales a finished window's draw list around its centre: the opening and closing pop.
 void scale_window_geometry(const char* name, ImVec2 center, float scale)
 {
     auto* window = ImGui::FindWindowByName(name);
@@ -202,7 +196,6 @@ void scale_window_geometry(const char* name, ImVec2 center, float scale)
 constexpr float k_content_top = 112.0f;
 constexpr float k_footer_y = k_height - 68.0f;
 
-// The content of one step: it slides in from the side it came from and fades with the guide.
 struct guide_content
 {
     ImDrawList* draw{};
@@ -225,7 +218,6 @@ struct guide_content
     }
 };
 
-// The page behind is dimmed and cannot be clicked while the guide is up.
 void draw_backdrop(const ImGuiViewport* viewport, const float appear)
 {
     ImGui::SetNextWindowPos(viewport->Pos, ImGuiCond_Always);
@@ -268,7 +260,6 @@ void draw_title(const guide_content& content, const int step)
     content.draw->AddText({position.x, position.y + size + 4.0f}, faded(k_text_muted, content.alpha), counter);
 }
 
-// Step 1: two cards, English and Russian; a click switches the language at once.
 void draw_language_step(const guide_content& content, float (&hover)[2], const float dt)
 {
     content.paragraph(k_content_top, "Choose your language. It applies at once and is saved with your settings.",
@@ -334,7 +325,6 @@ void draw_language_step(const guide_content& content, float (&hover)[2], const f
     return nullptr;
 }
 
-// Step 2: the menu and exit keys, changeable here; `message` keeps the outcome of the last change.
 void draw_hotkeys_step(const guide_content& content, const char*& message)
 {
     content.paragraph(k_content_top,
@@ -380,7 +370,6 @@ void draw_hotkeys_step(const guide_content& content, const char*& message)
     ImGui::PopStyleColor();
 }
 
-// Step 3: where the data lives, the chosen keys, and where to get help.
 void draw_notes_step(const guide_content& content)
 {
     namespace loc = render::localization;
@@ -395,7 +384,7 @@ void draw_notes_step(const guide_content& content)
     ImGui::PopTextWrapPos();
     ImGui::SetCursorPos({k_margin + content.slide + 18.0f, k_content_top + data_height - 44.0f});
     if (guide_button(loc::tr("Open data folder"), 190.0f, false))
-        static_cast<void>(pw::open_folder(pw::runtime_storage::paths().root)); // logs its own failure
+        static_cast<void>(pw::open_folder(pw::runtime_storage::paths().root));
 
     const auto keys = config::lifecycle_keys();
     min = content.screen(k_content_top + data_height + 8.0f);
@@ -421,7 +410,6 @@ void draw_notes_step(const guide_content& content)
                       true);
 }
 
-// Step 4: Vesta runs beside the game and shares its hardware; what to do when the game leaves nothing spare.
 void draw_performance_step(const guide_content& content)
 {
     namespace loc = render::localization;
@@ -476,7 +464,6 @@ void draw_performance_step(const guide_content& content)
     }
 }
 
-// Progress dots; the current step stretches into a pill.
 void draw_progress(ImDrawList* draw, const ImVec2 origin, const float (&dots)[guide_steps], const float appear)
 {
     constexpr float dot = 7.0f, wide = 24.0f, gap = 8.0f;
@@ -494,13 +481,12 @@ void draw_progress(ImDrawList* draw, const ImVec2 origin, const float (&dots)[gu
     }
 }
 
-// The guide is done or skipped: it is not shown again (the marker write logs its own failure).
 void finish_guide()
 {
     static_cast<void>(config::first_run::complete(platform::windows::runtime_storage::paths().configs));
 }
 
-} // namespace
+}
 
 void menu_t::draw_guide()
 {
@@ -509,7 +495,6 @@ void menu_t::draw_guide()
     const float dt = std::min(ImGui::GetIO().DeltaTime, 1.0f / 30.0f);
     const bool wanted = config::first_run::pending();
 
-    // Opening is a soft rise, closing is quicker.
     m_guide_anim = wanted ? std::min(1.0f, m_guide_anim + dt / 0.36f) : std::max(0.0f, m_guide_anim - dt / 0.20f);
     if (!wanted && m_guide_anim <= 0.0f)
     {
@@ -522,7 +507,6 @@ void menu_t::draw_guide()
     }
     const float appear = wanted ? ease_out(m_guide_anim) : m_guide_anim;
 
-    // A change of step slides the new content in from the side it came from.
     if (m_guide_step != m_guide_shown_step)
     {
         m_guide_direction = m_guide_step > m_guide_shown_step ? 1 : -1;
@@ -568,9 +552,8 @@ void menu_t::draw_guide()
         draw_notes_step(content);
     else
         draw_performance_step(content);
-    ImGui::PopStyleVar(); // content alpha
+    ImGui::PopStyleVar();
 
-    // Footer: navigation and progress. It does not slide, only the page above does.
     const bool last = m_guide_step == guide_steps - 1;
     if (m_guide_step > 0)
     {
@@ -609,7 +592,7 @@ void menu_t::draw_guide()
     }
     draw_progress(draw, origin, m_guide_dot, appear);
 
-    ImGui::PopStyleVar(); // window alpha
+    ImGui::PopStyleVar();
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(3);
@@ -619,7 +602,6 @@ void menu_t::draw_guide()
 
     if (m_guide_front_pending)
     {
-        // The menu may have been focused since the guide was last shown: put the dim and the guide above it.
         if (auto* dim = ImGui::FindWindowByName(k_dim_name))
             ImGui::BringWindowToDisplayFront(dim);
         if (auto* window = ImGui::FindWindowByName(k_window_name))
@@ -627,4 +609,4 @@ void menu_t::draw_guide()
         m_guide_front_pending = false;
     }
 }
-} // namespace ui
+}

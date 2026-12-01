@@ -19,7 +19,6 @@ wchar_t g_path[path_capacity];
 std::atomic_flag g_recording = ATOMIC_FLAG_INIT;
 LPTOP_LEVEL_EXCEPTION_FILTER g_previous{};
 
-// Hand-rolled formatting: no CRT locks or heap inside a possibly damaged process.
 struct line_buffer
 {
     char data[384];
@@ -65,7 +64,6 @@ LONG WINAPI filter(EXCEPTION_POINTERS* info) noexcept
             length = ::GetModuleFileNameW(module, name, MAX_PATH);
         if (length && length < MAX_PATH)
         {
-            // Basename only, ASCII only: directories can contain the user name.
             DWORD start = length;
             while (start && name[start - 1] != L'\\' && name[start - 1] != L'/')
                 --start;
@@ -88,7 +86,6 @@ LONG WINAPI filter(EXCEPTION_POINTERS* info) noexcept
             LARGE_INTEGER size{};
             if (::GetFileSizeEx(file, &size) && size.QuadPart > record_limit)
             {
-                // Keep the record bounded: the newest crash replaces older history.
                 LARGE_INTEGER zero{};
                 ::SetFilePointerEx(file, zero, nullptr, FILE_BEGIN);
                 ::SetEndOfFile(file);
@@ -100,7 +97,7 @@ LONG WINAPI filter(EXCEPTION_POINTERS* info) noexcept
     }
     return g_previous ? g_previous(info) : EXCEPTION_CONTINUE_SEARCH;
 }
-} // namespace
+}
 
 bool take_previous_crash(const std::filesystem::path& directory) noexcept
 {
@@ -155,4 +152,4 @@ bool install_crash_recorder(const std::filesystem::path& directory) noexcept
         return false;
     }
 }
-} // namespace diagnostics
+}

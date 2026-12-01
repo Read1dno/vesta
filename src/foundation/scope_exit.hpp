@@ -23,7 +23,6 @@ private:
     Function m_function;
 };
 
-// The owner outlives the synchronous operation accepting this action.
 struct shutdown_action
 {
     void (*invoke)(void*) noexcept {};
@@ -36,4 +35,4 @@ struct shutdown_action
     }
 };
 
-} // namespace foundation
+}

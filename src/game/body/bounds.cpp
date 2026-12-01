@@ -32,7 +32,7 @@ struct screen_extent
         high.y = std::max(high.y, point.y);
     }
 };
-} // namespace
+}
 
 bool bounds_projector::data::is_valid() const
 {
@@ -65,4 +65,4 @@ bounds_projector::data bounds_projector::get(const skeleton_reader::data& skelet
     return {extent.low, extent.high};
 }
 
-} // namespace game
+}

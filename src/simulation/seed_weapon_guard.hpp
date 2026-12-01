@@ -18,4 +18,4 @@ template<class Context>
            same(a.next_primary_attack_ratio, b.next_primary_attack_ratio) && same(a.recoil_index, b.recoil_index) &&
            same(a.spread, b.spread) && same(a.inaccuracy, b.inaccuracy);
 }
-} // namespace simulation
+}
