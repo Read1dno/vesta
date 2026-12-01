@@ -67,4 +67,4 @@ inline event_log_t& event_log()
     return value;
 }
 
-} // namespace features::visuals
+}

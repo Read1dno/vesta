@@ -118,7 +118,7 @@ float draw_centered(render::draw::draw_list& target, const foundation::vec2& anc
     render::draw::pop_font();
     return height;
 }
-} // namespace
+}
 
 void item_t::on_render(render::draw::draw_list& draw_list)
 {
@@ -164,4 +164,4 @@ void item_t::on_render(render::draw::draw_list& draw_list)
     }
 }
 
-} // namespace features::visuals
+}

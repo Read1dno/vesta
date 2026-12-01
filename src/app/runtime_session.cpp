@@ -33,8 +33,6 @@ runtime_session::runtime_session(context_t& context)
 runtime_session::~runtime_session()
 {
     quiesce();
-    // Overlay scope cleanup has already drained render-owned futures. Keep the
-    // process valid through that cleanup, not merely until worker join.
     m_context.process.detach();
 }
 
@@ -77,8 +75,6 @@ void runtime_session::start_workers()
                         if (result != WAIT_OBJECT_0 + 1)
                             throw std::system_error(static_cast<int>(::GetLastError()), std::system_category(),
                                                     "Process monitor");
-                        // Preserve the existing game-exit cursor release; ordinary/failed startup
-                        // must not clear another application's cursor constraint.
                         diagnostics::emit(diagnostics::event::runtime_game_exited);
                         ::ClipCursor(nullptr);
                         m_workers.request_stop();
@@ -133,4 +129,4 @@ bool runtime_session::failed() const noexcept
 {
     return m_workers.failed_worker() != foundation::thread_group::no_failure;
 }
-} // namespace app
+}

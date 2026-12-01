@@ -54,14 +54,11 @@ struct local_snapshot
     float flash_alpha{};
 };
 
-// Resolve the pawn which currently receives local input. During a bot takeover
-// this is not necessarily CCSPlayerController::m_hPlayerPawn.
 [[nodiscard]] local_pawn_binding resolve_local_pawn(std::uintptr_t controller);
 
 class local_state
 {
 public:
-    // Connects the sampler to the process and addresses it reads; until then it samples nothing.
     void bind(const memory_services& services, const address_catalog& addresses) noexcept;
     void update();
 
@@ -74,10 +71,7 @@ public:
     [[nodiscard]] bool valid() const { return m_pawn.load() != 0 || m_observer_pawn.load() != 0; }
     [[nodiscard]] bool alive() const { return m_alive.load(); }
     [[nodiscard]] std::uintptr_t view_pawn() const { return m_alive.load() ? m_pawn.load() : m_observer_pawn.load(); }
-    // The player the local one watches as a spectator (0 when not spectating). Read from the observer services every
-    // update, independently of which pawn resolve_local_pawn() picked: after death that can be the observer pawn,
-    // which has health, so alive() alone does not tell that the camera sits in someone else's head.
-    [[nodiscard]] std::uintptr_t spectated_pawn() const { return m_spectated_pawn.load(); }
+    [[nodiscard]] std::uintptr_t spectated_pawn() const { const auto state = snapshot(); return state && !state->alive ? state->observer_pawn : 0; }
 
     [[nodiscard]] std::uintptr_t weapon() const { return m_weapon.load(); }
     [[nodiscard]] std::uintptr_t weapon_vdata() const { return m_weapon_vdata.load(); }
@@ -123,7 +117,6 @@ private:
 class camera_state
 {
 public:
-    // Connects the sampler to the process and addresses it reads; until then it samples nothing.
     void bind(const memory_services& services, const address_catalog& addresses) noexcept;
     [[nodiscard]] bool sample_presentation(presentation_camera_sample& sample) const;
     void begin_presentation_frame(const presentation_camera_sample& sample, std::uint32_t width, std::uint32_t height);
@@ -158,7 +151,6 @@ public:
 private:
     static constexpr auto k_invalid{0xdead};
 
-    // The client's CViewRender, found once it exists; until then every sample looks again.
     [[nodiscard]] std::uintptr_t view_render_instance() const;
 
     const memory_services* m_memory{};
@@ -175,4 +167,4 @@ private:
     float m_frame_height{};
 };
 
-} // namespace game
+}

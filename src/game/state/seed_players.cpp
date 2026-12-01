@@ -15,8 +15,6 @@ void world_sampler::seed_players_into(std::vector<player_snapshot>& fresh, std::
     if (!m_services || !m_addresses)
         return;
     VESTA_PERF_SCOPE(seed_targets_read);
-    // This is the standalone-equivalent reader: it owns every target input used by
-    // seed evaluation and never consumes/publishes the normal ESP snapshot.
     static const auto controller_pawn = SCHEMA("CCSPlayerController", "m_hPlayerPawn"_id);
     static const auto controller_helmet = SCHEMA("CCSPlayerController", "m_bPawnHasHelmet"_id);
     static const auto pawn_health = SCHEMA("C_BaseEntity", "m_iHealth"_id);
@@ -92,16 +90,13 @@ void world_sampler::seed_players_into(std::vector<player_snapshot>& fresh, std::
         value.bones = game::skeletons().get(value.bone_cache);
         if (!value.bones.is_valid())
         {
-            // code 1: no usable skeleton (journaled with a repeat count, never silent)
             diagnostics::emit(diagnostics::event::player_skipped, diagnostics::severity::warning,
                               diagnostics::code_domain::mode, 1u);
             continue;
         }
 
         value.has_helmet = m_services->process.load<bool>(controller + controller_helmet);
-        // The model handle guards immutable hitbox geometry; bones remain freshly read.
         value.hitboxes = game::hitbox_data().query(value.game_scene_node, &m_seed_hitbox_cache);
-        // A hitbox on a bone that was not read would sit at the origin: never plan a shot against it.
         if (std::ranges::any_of(value.hitboxes,
                                 [&value](const auto& box) { return box.bone >= 0 && !value.bones.covers(box.bone); }))
         {
@@ -111,7 +106,6 @@ void world_sampler::seed_players_into(std::vector<player_snapshot>& fresh, std::
         }
         if (value.hitboxes.count < 3)
         {
-            // code 2: the model exposes fewer than 3 hitboxes
             diagnostics::emit(diagnostics::event::player_skipped, diagnostics::severity::warning,
                               diagnostics::code_domain::mode, 2u);
             continue;
@@ -122,4 +116,4 @@ void world_sampler::seed_players_into(std::vector<player_snapshot>& fresh, std::
     }
 }
 
-} // namespace game
+}

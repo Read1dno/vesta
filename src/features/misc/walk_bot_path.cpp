@@ -31,7 +31,6 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
     std::vector<raw_point> raw;
     raw.push_back({.position = start, .pinned = true});
 
-    // Areas the route passes through, for floor heights and for keeping smoothed corners on the mesh.
     std::vector<std::uint32_t> corridor;
     for (const auto& leg : steps)
     {
@@ -69,13 +68,11 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
             case move::walk:
             case move::drop:
             {
-                // Orient the crossing as seen walking through it.
                 const auto heading = flat(leg.landing - leg.point);
                 const auto mid = (leg.portal_a + leg.portal_b) * 0.5f;
                 const bool a_left = cross_2d(heading, leg.portal_a - mid) > 0.0f;
                 auto left = a_left ? leg.portal_a : leg.portal_b;
                 auto right = a_left ? leg.portal_b : leg.portal_a;
-                // A wide crossing is narrowed towards this plan's lane, leaving at least 48 units to pass through.
                 const auto width = distance_2d(left, right);
                 if (width > 96.0f)
                 {
@@ -93,7 +90,6 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
             case move::jump:
             case move::crouch_jump:
             {
-                // Take off from the part of the edge nearest the landing; the jump itself is a straight line.
                 const auto edge = leg.portal_b - leg.portal_a;
                 const auto length_sqr = flat(edge).length_sqr();
                 const auto t =
@@ -119,7 +115,6 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
                     break;
                 const auto& ladder = graph.ladders()[static_cast<std::size_t>(leg.ladder)];
                 const bool up = leg.kind == move::ladder_up;
-                // Up: stand in front of the rungs. Down: stand on the upper floor right behind the top of the ladder.
                 auto entry = up ? ladder.bottom + ladder.facing * 12.0f : ladder.top - ladder.facing * 20.0f;
                 entry.z = graph.floor_height(leg.from, entry.x, entry.y);
                 close_run(entry);
@@ -137,8 +132,6 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
         }
     }
 
-    // Keep turning points off the wall corners they wrap around, then round them with short fillets. The string-pull
-    // corners sit exactly at the player radius from the walls; a human swings a little wider.
     std::vector<raw_point> rounded;
     rounded.reserve(raw.size() * 3);
     for (std::size_t i = 0; i < raw.size(); ++i)
@@ -151,7 +144,7 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
         }
         const auto in = flat_direction(raw[i - 1].position - point.position);
         const auto out = flat_direction(raw[i + 1].position - point.position);
-        const auto bisector = flat_direction(in + out); // into the turn
+        const auto bisector = flat_direction(in + out);
         if (bisector.length() > 0.5f)
         {
             const auto pushed = point.position - bisector * m_route_corner_margin;
@@ -162,7 +155,6 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
         const auto after = std::min(k_fillet, distance_2d(raw[i + 1].position, point.position) * 0.45f);
         const auto p0 = point.position + flat_direction(raw[i - 1].position - point.position) * before;
         const auto p2 = point.position + flat_direction(raw[i + 1].position - point.position) * after;
-        // Quadratic curve through the corner's neighbourhood: p0 -> (corner) -> p2.
         for (int s = 0; s <= 4; ++s)
         {
             const auto t = static_cast<float>(s) / 4.0f;
@@ -171,7 +163,6 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
         }
     }
 
-    // Resample at a fixed spacing, with floor heights from the route's areas.
     auto result = std::make_shared<path>();
     const auto floor_at = [&](foundation::vec3 point, const float expected)
     {
@@ -196,7 +187,7 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
     {
         const auto& a = rounded[i];
         const auto& b = rounded[i + 1];
-        const bool action_leg = a.act != action::none; // the jump arc or the ladder itself
+        const bool action_leg = a.act != action::none;
         const auto length = action_leg ? a.position.distance(b.position) : distance_2d(a.position, b.position);
         const auto pieces = std::max(1, static_cast<int>(std::ceil(length / k_sample_spacing)));
         for (int s = 0; s < pieces; ++s)
@@ -222,15 +213,10 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
     }
     result->push_back({.position = rounded.back().position, .distance = travelled});
 
-    // Room at the sides. The mesh knows the walls but not every prop (the crates beside the line at Dust II's suicide),
-    // and a line that passes one at less than the player's half width scrapes along it. Each point is measured to both
-    // sides at knee and waist height and moved over, within the route's areas, until it keeps k_side_clearance or sits
-    // in the middle of a passage narrower than that. The moves are widened and smoothed along the line so it bends
-    // gently around the obstacle instead of zigzagging.
     if (simulation::collision().valid() && result->size() > 4)
     {
         const auto& world = simulation::collision();
-        constexpr float k_side_clearance = 24.0f; // half the player's width (16) and some
+        constexpr float k_side_clearance = 24.0f;
         constexpr float k_side_probe = 48.0f;
         auto& points = *result;
         std::vector<float> shift(points.size(), 0.0f);
@@ -238,7 +224,7 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
         for (std::size_t i = 1; i + 1 < points.size(); ++i)
         {
             const auto direction = flat_direction(points[i + 1].position - points[i - 1].position);
-            sides[i] = {-direction.y, direction.x, 0.0f}; // to the left
+            sides[i] = {-direction.y, direction.x, 0.0f};
             if (points[i].act != action::none || points[i].in_action || points[i - 1].in_action ||
                 points[i + 1].act != action::none || direction.length() < 0.5f)
                 continue;
@@ -261,7 +247,6 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
             else if (right < k_side_clearance && left > right)
                 shift[i] = std::min(k_side_clearance - right, (left - right) * 0.5f);
         }
-        // Widen (the strongest move within three samples) then smooth (average over five).
         std::vector<float> widened(shift.size(), 0.0f);
         for (std::size_t i = 0; i < shift.size(); ++i)
             for (std::size_t j = i >= 3 ? i - 3 : 0; j <= std::min(i + 3, shift.size() - 1); ++j)
@@ -281,11 +266,9 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
         }
     }
 
-    // Crouched stretches: measured straight up from the floor of each point. Points near a ledge or a ladder are
-    // left out: a ray rising beside a ledge face could clip the ledge and read as a ceiling.
     if (simulation::collision().valid())
     {
-        std::vector<std::pair<float, float>> excluded; // action spans, widened a little
+        std::vector<std::pair<float, float>> excluded;
         for (const auto& point : *result)
             if (point.act != action::none)
                 excluded.emplace_back(point.distance - 28.0f, point.goal_distance + 28.0f);
@@ -297,7 +280,6 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
                                     { return point.distance >= span.first && point.distance <= span.second; });
             if (near_action)
                 continue;
-            // From a step above the floor, so a polygon lying a little below the ground does not hit the ground.
             const auto from = point.position + foundation::vec3{0.0f, 0.0f, 18.0f};
             const auto hit = simulation::collision().trace_ray(from, from + foundation::vec3{0.0f, 0.0f, 62.0f});
             point.duck = hit.hit && 18.0f + hit.fraction * 62.0f < k_stand_clearance;
@@ -305,18 +287,6 @@ std::shared_ptr<const walk_bot_t::path> walk_bot_t::build_path(const simulation:
     }
     return result;
 }
-float walk_bot_t::route_length(const std::vector<step>& steps, const foundation::vec3& start) const
-{
-    float length = 0.0f;
-    auto previous = start;
-    for (const auto& leg : steps)
-    {
-        length += previous.distance(leg.point);
-        previous = leg.point;
-    }
-    return length;
-}
-
 void walk_bot_t::install_path(std::shared_ptr<const path> route, const foundation::vec3& destination)
 {
     std::scoped_lock lock(m_route_mutex);
@@ -326,6 +296,10 @@ void walk_bot_t::install_path(std::shared_ptr<const path> route, const foundatio
     m_progress.store(0.0f, std::memory_order_release);
     m_action_index = static_cast<std::size_t>(-1);
     m_jump_attempts = 0;
+    m_turning_to_route = false;
+    m_steer_valid = false;
+    m_steer_at = {};
+    m_corridor_view = {};
     m_off_path_since = {};
     m_stuck_since = {};
     m_stuck_stage = 0;
@@ -335,8 +309,8 @@ void walk_bot_t::install_path(std::shared_ptr<const path> route, const foundatio
 void walk_bot_t::vary_route()
 {
     m_route_seed = std::uniform_int_distribution<std::uint32_t>{}(m_random);
-    m_route_lane = std::uniform_real_distribution<float>(-1.0f, 1.0f)(m_random);
-    m_route_corner_margin = std::uniform_real_distribution<float>(6.0f, 22.0f)(m_random);
+    m_route_lane = std::uniform_real_distribution<float>(-0.42f, 0.42f)(m_random);
+    m_route_corner_margin = std::uniform_real_distribution<float>(8.0f, 14.0f)(m_random);
 }
 
 void walk_bot_t::reset_route()
@@ -347,6 +321,10 @@ void walk_bot_t::reset_route()
     m_progress.store(0.0f, std::memory_order_release);
     m_action_index = static_cast<std::size_t>(-1);
     m_jump_attempts = 0;
+    m_turning_to_route = false;
+    m_steer_valid = false;
+    m_steer_at = {};
+    m_corridor_view = {};
     m_off_path_since = {};
     m_stuck_since = {};
     m_stuck_stage = 0;
@@ -359,12 +337,23 @@ bool walk_bot_t::plan_to(const simulation::nav_graph& graph, const player_state&
     const auto start = graph.locate(player.origin);
     if (start < 0)
         return false;
-    const auto snapshot = config::get_runtime_snapshot();
-    const auto& cfg = snapshot->general.m_walk_bot;
     const auto allowed = [this](const std::uint32_t from, const std::uint32_t to)
     { return !m_banned.contains({from, to}); };
-    // A new character for every plan: areas cost up to 45% more at random (a different but still sensible way through),
-    // a lane in wide passages and a corner width.
+    const auto from = static_cast<std::uint32_t>(start);
+    const auto steps = graph.route(from, goal_area, goal_point, true, true, allowed);
+    if (steps.empty())
+        return false;
+    m_route_lane = 0.0f;
+    m_route_corner_margin = 10.0f;
+    auto built = build_path(graph, steps, player.origin);
+    if (built->size() < 2)
+        return false;
+    const auto shortest = built->back().distance;
+    const auto direct = distance_2d(player.origin, goal_point);
+    if (require_direct && !walk_logic::route_is_direct(shortest, direct))
+        return false;
+    auto selected_size = steps.size();
+
     vary_route();
     const auto seed = m_route_seed;
     const auto weight = [seed](const std::uint32_t area)
@@ -373,29 +362,30 @@ bool walk_bot_t::plan_to(const simulation::nav_graph& graph, const player_state&
         h ^= h >> 15;
         h *= 0x2C1B3C6Du;
         h ^= h >> 12;
-        return 1.0f + 0.45f * static_cast<float>(h & 0xffffu) / 65535.0f;
+        return 1.0f + 0.16f * static_cast<float>(h & 0xffffu) / 65535.0f;
     };
-    const auto steps =
-        graph.route(static_cast<std::uint32_t>(start), goal_area, goal_point, true, true, allowed, weight);
-    if (steps.empty())
-        return false;
-    if (require_direct &&
-        !walk_logic::route_is_direct(route_length(steps, player.origin), distance_2d(player.origin, goal_point)))
-        return false;
-    auto built = build_path(graph, steps, player.origin);
-    if (built->size() < 2)
-        return false;
+    const auto other = graph.route(from, goal_area, goal_point, true, true, allowed, weight);
+    if (!other.empty())
+    {
+        auto variant = build_path(graph, other, player.origin);
+        if (variant->size() >= 2 && walk_logic::route_variant_fits(shortest, variant->back().distance) &&
+            (!require_direct || walk_logic::route_is_direct(variant->back().distance, direct)))
+        {
+            built = std::move(variant);
+            selected_size = other.size();
+        }
+    }
     const auto end = built->back().position;
     install_path(std::move(built), end);
     diagnostics::emit(diagnostics::event::walkbot_route, diagnostics::severity::information,
-                      diagnostics::code_domain::mode, static_cast<std::uint32_t>(steps.size()));
+                      diagnostics::code_domain::mode, static_cast<std::uint32_t>(selected_size));
     return true;
 }
 
-// A random reachable point ahead of the player: not back where it came from, not right next to a point it already
-// reached, and not so far that the walk becomes a lap of the map. A strict pass first, then a lax one.
 bool walk_bot_t::plan_random(const simulation::nav_graph& graph, const player_state& player)
 {
+    if (graph.areas().empty())
+        return false;
     const std::vector<foundation::vec3> recent(m_recent.begin(), m_recent.end());
     std::uniform_real_distribution<float> noise(0.0f, 1.0f);
     std::uniform_int_distribution<std::size_t> pick(0, graph.areas().size() - 1);
@@ -419,9 +409,6 @@ bool walk_bot_t::plan_random(const simulation::nav_graph& graph, const player_st
         {
             const auto index = static_cast<std::uint32_t>(pick(m_random));
             const auto& area = graph.areas()[index];
-            // An end point the player can stand on comfortably and that a player would walk to: inside the map's
-            // walkable space (three or more ways out of it, not a strip along a fence at the map's edge), with open
-            // room around it, and not one the bot already failed to reach.
             if (area.low_ceiling || (area.maxs.x - area.mins.x) < 40.0f || (area.maxs.y - area.mins.y) < 40.0f ||
                 m_unreachable.contains(index))
                 continue;
@@ -459,8 +446,6 @@ bool walk_bot_t::plan_random(const simulation::nav_graph& graph, const player_st
     return false;
 }
 
-// The nearest enemy, kept until another one is clearly closer; planned again when the target has moved away from the
-// point the route was planned to.
 bool walk_bot_t::plan_hunt(const simulation::nav_graph& graph, const player_state& player, const clock::time_point now)
 {
     const auto players = game::world().players();
@@ -499,15 +484,12 @@ bool walk_bot_t::plan_hunt(const simulation::nav_graph& graph, const player_stat
     return plan_to(graph, player, static_cast<std::uint32_t>(area), where, false);
 }
 
-// A recorded route for this map and team, chosen at random: walk over the mesh to it, then follow it point by point
-// with the recorded jumps and crouches.
 bool walk_bot_t::plan_recording(const simulation::nav_graph& graph, const player_state& player)
 {
     if (m_recordings.empty())
         return false;
     std::uniform_int_distribution<std::size_t> pick(0, m_recordings.size() - 1);
     const auto& chosen = m_recordings[pick(m_random)];
-    // Join the recording at its point nearest to the player, so a route recorded from spawn also works mid-round.
     std::size_t join = 0;
     float best = std::numeric_limits<float>::max();
     for (std::size_t i = 0; i < chosen.points.size(); ++i)
@@ -556,7 +538,7 @@ bool walk_bot_t::plan_recording(const simulation::nav_graph& graph, const player
             point.act = point.duck ? action::crouch_jump : action::jump;
             point.goal = chosen.points[i + 1].position;
             point.goal_distance = travelled + recorded.position.distance(point.goal);
-            point.from = point.to = 0xffffffffu; // recorded jumps are never banned
+            point.from = point.to = 0xffffffffu;
         }
         combined->push_back(point);
     }
@@ -566,4 +548,4 @@ bool walk_bot_t::plan_recording(const simulation::nav_graph& graph, const player
     install_path(std::move(combined), end);
     return true;
 }
-} // namespace features::misc
+}

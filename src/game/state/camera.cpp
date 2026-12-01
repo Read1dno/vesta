@@ -8,9 +8,8 @@ namespace game
 {
 namespace
 {
-// CViewRender: the current view (origin, angles, field of view) sits at +0x10.
 constexpr std::uintptr_t k_view_state_offset = 0x10;
-} // namespace
+}
 
 void camera_state::bind(const memory_services& services, const address_catalog& addresses) noexcept
 {
@@ -142,4 +141,4 @@ void camera_state::begin_presentation_frame(const presentation_camera_sample& sa
     m_fov = sample.fov;
 }
 
-} // namespace game
+}

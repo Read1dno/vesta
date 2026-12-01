@@ -202,7 +202,6 @@ std::uintptr_t hud_radar()
         return {};
     }
 
-    // Shape is measured in Panorama layout units, before 4:3 stretch or DPI scaling.
     for (std::size_t depth = 0; depth < std::min<std::size_t>(24, chain.count); ++depth)
     {
         const auto candidate = chain_rect(chain, depth);
@@ -350,8 +349,6 @@ std::vector<overview_info> discover_overviews(float display_w, float display_h)
     return result;
 }
 
-// The radar panels the game currently shows, rediscovered while there are none and re-measured a few times a second.
-// Game worker only.
 class overview_tracker
 {
 public:
@@ -396,7 +393,6 @@ public:
     }
 
 private:
-    // Keeps the panel while it has the expected size; a resized panel (HUD scale, resolution) is searched again.
     static void measure_layout(overview_info& overview, const float display_width, const float display_height)
     {
         const auto expected_panel_size = std::max(overview.viewport_size, 290.0f);
@@ -433,7 +429,6 @@ private:
     return nx * nx + ny * ny <= 1.0f;
 }
 
-// The largest radar panel that is on screen, or null.
 [[nodiscard]] const overview_info* pick_overview(const std::vector<overview_info>& overviews, const float display_width,
                                                  const float display_height, rect_t& active_viewport)
 {
@@ -464,8 +459,6 @@ using radar_settings = config::visual_profile::radar;
     return (color & 0x00ffffffu) | (alpha << 24);
 }
 
-// One frame of drawing onto the game's radar panel: the panel's viewport and the transform CCSGO_HudRadar itself uses
-// (project into map space, subtract the HUD's live centre, apply its live rotation, scale to the panel).
 struct radar_frame
 {
     ImDrawList* draw{};
@@ -491,7 +484,6 @@ struct radar_frame
                 marker_center_y + (dx * sine + dy * cosine) * ui_scale_y};
     }
 
-    // Text with the configured outline.
     void text(ImFont* font, const float size, const ImVec2 position, const ImU32 color,
               const std::string_view value) const
     {
@@ -536,7 +528,6 @@ struct radar_frame
     return frame;
 }
 
-// Convex hull (monotone chain) of `points`, which it sorts; empty for fewer than three points.
 void build_hull(std::vector<ImVec2>& points, std::vector<ImVec2>& hull)
 {
     hull.clear();
@@ -564,10 +555,10 @@ void build_hull(std::vector<ImVec2>& points, std::vector<ImVec2>& hull)
 
 struct projectile_style
 {
-    std::uintptr_t weapon{}; // grenade weapon for trajectory prediction; 0 when none applies
+    std::uintptr_t weapon{};
     const char* label{};
     ImU32 color{};
-    float zone_radius{}; // radius of the drawn danger zone, world units
+    float zone_radius{};
 };
 
 [[nodiscard]] projectile_style style_of(const game::projectile_kind kind, const radar_settings& settings)
@@ -603,7 +594,6 @@ struct cached_path
     simulation::grenade_path path{};
 };
 
-// Predicted grenade routes and scratch buffers of the projectile layer. Render thread only.
 struct projectile_layer
 {
     std::unordered_map<std::uintptr_t, cached_path> paths{};
@@ -641,8 +631,6 @@ private:
         const auto point = frame.to_radar(display_origin);
         if (!inside_viewport(point, frame.viewport, frame.square, 3.0f))
             return;
-        // HE and flash are instantaneous events, not persistent danger volumes.
-        // Draw only the two effects that actually occupy space after detonation.
         if (settings.show_grenade_zones &&
             (projectile.smoke_active || projectile.subtype == game::projectile_kind::molotov_fire))
             draw_zone(frame, projectile, style, display_origin, point);
@@ -650,8 +638,6 @@ private:
             draw_marker(frame, style, point);
     }
 
-    // The route is the launch solution, predicted once per launch. Current origin/velocity are used only by the
-    // moving marker and must not bend the predicted path in flight.
     void draw_trajectory(const radar_frame& frame, const game::projectile_snapshot& projectile,
                          const projectile_style& style)
     {
@@ -690,7 +676,6 @@ private:
                                     style.color, 16);
     }
 
-    // A burning molotov is the hull of its fire points; a smoke is a circle of the smoke radius.
     void draw_zone(const radar_frame& frame, const game::projectile_snapshot& projectile, const projectile_style& style,
                    const foundation::vec3& origin, const foundation::vec2& point)
     {
@@ -746,7 +731,6 @@ private:
     }
 };
 
-// An enemy outside the panel: an outlined arrow on the panel's edge pointing towards it.
 void draw_edge_arrow(const radar_frame& frame, const foundation::vec2& point, const float marker_radius,
                      const ImU32 color)
 {
@@ -765,8 +749,6 @@ void draw_edge_arrow(const radar_frame& frame, const foundation::vec2& point, co
     }
     else
     {
-        // In stretched 4:3 the HUD's physical X/Y radii differ. Intersect the
-        // direction with that ellipse instead of assuming a square pixel scale.
         const auto normalized_x = edge_dx / std::max(max_x, 1.0f);
         const auto normalized_y = edge_dy / std::max(max_y, 1.0f);
         edge_scale = 1.0f / std::sqrt(normalized_x * normalized_x + normalized_y * normalized_y);
@@ -788,7 +770,6 @@ void draw_edge_arrow(const radar_frame& frame, const foundation::vec2& point, co
     triangle(1.7f, 0.8f, color);
 }
 
-// The enemy's dot with a triangle showing where it looks, in screen space so the stretched panel does not skew it.
 void draw_enemy_marker(const radar_frame& frame, const game::player_snapshot& player, const foundation::vec2& point,
                        const float marker_radius)
 {
@@ -808,7 +789,6 @@ void draw_enemy_marker(const radar_frame& frame, const game::player_snapshot& pl
     frame.draw->AddTriangleFilled(tip, base + half_width, base - half_width, im_color(frame.settings->direction_color));
 }
 
-// Name above the marker; weapon, health and armor bars and their values below it.
 void draw_enemy_info(const radar_frame& frame, const game::player_snapshot& player, const foundation::vec2& point,
                      const float marker_radius)
 {
@@ -884,20 +864,18 @@ void draw_enemy(const radar_frame& frame, const game::player_snapshot& player)
     draw_enemy_marker(frame, player, point, marker_radius);
     draw_enemy_info(frame, player, point, marker_radius);
 }
-} // namespace
+}
 
 namespace features::visuals
 {
-// `tick` runs on the game worker and publishes the overviews; `on_render` reads them and owns the projectile layer on
-// the render thread.
 struct radar_t::state
 {
-    overview_tracker tracker{}; // game worker
+    overview_tracker tracker{};
     std::atomic<std::shared_ptr<const std::vector<overview_info>>> overviews{
         std::make_shared<std::vector<overview_info>>()};
     std::atomic<bool> square_always{};
     std::atomic<bool> square_with_scoreboard{};
-    projectile_layer projectiles{}; // render thread
+    projectile_layer projectiles{};
 };
 
 radar_t::radar_t()
@@ -950,7 +928,6 @@ void radar_t::on_render(render::draw::draw_list& draw_list)
     if (!active)
         return;
 
-    // The scoreboard (Tab) switches the radar to its square form when the game is set to.
     const auto tab_mode = (::GetAsyncKeyState(VK_TAB) & 0x8000) != 0;
     const auto square = m_state->square_always.load(std::memory_order_relaxed) ||
                         (tab_mode && m_state->square_with_scoreboard.load(std::memory_order_relaxed));
@@ -971,4 +948,4 @@ void radar_t::on_render(render::draw::draw_list& draw_list)
     frame.draw->PopClipRect();
 }
 
-} // namespace features::visuals
+}

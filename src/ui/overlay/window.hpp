@@ -28,7 +28,6 @@ public:
     window_tracker& operator=(const window_tracker&) = delete;
 
     [[nodiscard]] bool initialize(std::uint32_t process_id);
-    // `in_band`: the overlay is in a higher z-band than the game, so z-order repair is unnecessary and skipped.
     void bind_overlay(HWND overlay, bool in_band = false);
     void notify_display_change();
     [[nodiscard]] bool poll(update& result);
@@ -87,4 +86,4 @@ private:
     HWINEVENTHOOK m_minimize_hook{};
     HWINEVENTHOOK m_cloak_hook{};
 };
-} // namespace ui
+}

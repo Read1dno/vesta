@@ -26,11 +26,10 @@ namespace
     return out;
 }
 
-} // namespace
+}
 
 std::filesystem::path mesh_cache::cache_file_path(const std::string& model_path)
 {
-    // Rebuildable versioned meshes live separately from durable user settings.
     auto dir = platform::windows::runtime_storage::paths().mesh_cache;
     if (dir.empty())
     {
@@ -54,7 +53,6 @@ bool mesh_cache::load_from_disk(const std::filesystem::path& path, skinned_mesh&
 
 void mesh_cache::save_to_disk(const std::filesystem::path& path, const skinned_mesh& mesh)
 {
-    // The cache is rebuildable and the extracted mesh stays usable, so a failed save only costs a re-extraction.
     if (const auto result = mesh_file::save(path, mesh); result != mesh_file::result::success)
         diagnostics::process_log().warning("[chams] mesh cache not saved (result {})", static_cast<int>(result));
 }
@@ -136,8 +134,7 @@ const skinned_mesh& mesh_cache::get_or_build(assets::vpk_archive& vpk, const std
 
 void mesh_cache::drain_background() noexcept
 {
-    // std::async futures join before releasing their captured VPK reference.
     m_pending.clear();
 }
 
-} // namespace features::chams
+}

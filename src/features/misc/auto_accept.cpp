@@ -26,7 +26,6 @@ using panorama_runtime = game::panorama::runtime;
 using panorama_resolver = game::panorama::resolver;
 constexpr auto k_panorama_scan_chunk = game::panorama::k_scan_chunk;
 constexpr auto k_panorama_max_capacity = game::panorama::k_max_capacity;
-// The registry holds 131 072 slots in current CS2 (it grows with the session); a pass takes 128 worker ticks.
 template<typename... arguments_t>
 void trace_auto_accept(std::format_string<arguments_t...> format, arguments_t&&... arguments)
 {
@@ -46,7 +45,6 @@ void trace_auto_accept(std::format_string<arguments_t...> format, arguments_t&&.
 
 using scan_stats = features::misc::auto_accept_t::scan_stats;
 
-// `stats`, when given, counts how far the panel got through the test (registry scan only).
 [[nodiscard]] bool is_accept_button(const panorama_runtime& runtime, const std::uintptr_t panel,
                                     scan_stats* stats = nullptr)
 {
@@ -85,11 +83,9 @@ using scan_stats = features::misc::auto_accept_t::scan_stats;
     }
 
     counted.accept_layout += accept_layout;
-    // Keep hidden candidates: Panorama can reuse the same button on the next ready-up.
     return accept_layout;
 }
 
-// Screen point to click on the accept button, or why there is none.
 [[nodiscard]] std::expected<POINT, geometry_failure> button_center(const panorama_runtime& runtime,
                                                                    const std::uintptr_t panel, const HWND hwnd)
 {
@@ -98,8 +94,6 @@ using scan_stats = features::misc::auto_accept_t::scan_stats;
     return game::panorama::screen_point(runtime, panel, hwnd, 0.5f, 0.60f);
 }
 
-// Advances the registry walk by one chunk. Returns the newest accept button found, at the end of a full pass or right
-// away when a recently registered panel turns into one.
 [[nodiscard]] std::uintptr_t scan_accept_button(const panorama_runtime& runtime,
                                                 features::misc::auto_accept_t::registry_scan& scan)
 {
@@ -153,7 +147,6 @@ using scan_stats = features::misc::auto_accept_t::scan_stats;
         {
             offer(entry.panel, static_cast<std::uint32_t>(entry.generation));
             scan.young.erase(it);
-            // A found button is reported right away; waiting for a full registry cycle would cost seconds.
             return take_best();
         }
         ++it;
@@ -179,9 +172,6 @@ using scan_stats = features::misc::auto_accept_t::scan_stats;
         const auto first_cycle = !scan.baseline_done;
         scan.baseline_done = true;
         const auto& stats = scan.stats;
-        // Panel counts drift on every cycle while the game runs; journaling them would flood the journal (a cycle
-        // takes about a second) and push out the events that matter. Only the first cycle and a change in the accept
-        // popup's own panels are recorded.
         if (first_cycle || stats.accept_ids != scan.reported.accept_ids ||
             stats.accept_layout != scan.reported.accept_layout)
         {
@@ -214,7 +204,7 @@ using scan_stats = features::misc::auto_accept_t::scan_stats;
     }
     return completed_cycle ? take_best() : 0;
 }
-} // namespace
+}
 
 namespace features::misc
 {
@@ -304,8 +294,6 @@ void auto_accept_t::tick()
                 }
                 m_click_x = live_point->x;
                 m_click_y = live_point->y;
-                // Reassert the target once: if Windows coalesced the initial move,
-                // the button still receives both hover and down at the same point.
                 ::SetCursorPos(m_click_x, m_click_y);
                 if (!platform::windows::bound_input().pointer(0, 0, platform::windows::pointer_action::primary_down))
                 {
@@ -318,8 +306,6 @@ void auto_accept_t::tick()
                 return;
 
             case click_phase::pressed:
-                // Always release a successfully injected down edge, even if the popup
-                // disappeared or focus changed between worker passes.
                 if (!platform::windows::bound_input().pointer(0, 0, platform::windows::pointer_action::primary_up))
                 {
                     trace_auto_accept("hardware button-up retry panel={:#x}", m_click_panel);
@@ -424,7 +410,7 @@ void auto_accept_t::tick()
                       m_saved_cursor_x, m_saved_cursor_y);
 }
 
-} // namespace features::misc
+}
 
 namespace features::misc
 {
@@ -549,4 +535,4 @@ int auto_accept_report(std::ostream& out, const game::attach_status& attached)
     return 0;
 }
 
-} // namespace features::misc
+}

@@ -6,9 +6,6 @@
 
 namespace ui::imgui_frame
 {
-// What the overlay needs from a Win32 "new frame" and nothing more: the display size and the time step. The overlay
-// window gets its input through Vesta's own routing, so the standard backend's per-frame mouse, keyboard-modifier,
-// cursor and gamepad polling is not wanted. Kept here, outside ImGui, so the backend can stay unmodified upstream.
 inline void begin(const float width, const float height) noexcept
 {
     static LARGE_INTEGER frequency{}, previous{};
@@ -24,4 +21,4 @@ inline void begin(const float width, const float height) noexcept
     io.DeltaTime = static_cast<float>(now.QuadPart - previous.QuadPart) / static_cast<float>(frequency.QuadPart);
     previous = now;
 }
-} // namespace ui::imgui_frame
+}

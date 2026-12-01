@@ -70,4 +70,4 @@ private:
     void* m_process{};
 };
 
-} // namespace platform::windows
+}

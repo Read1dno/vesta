@@ -19,8 +19,6 @@ constexpr std::size_t k_max_array_items = 512;
 constexpr double k_max_magnitude = 1e12;
 constexpr std::array<std::string_view, 4> k_sections{"combat_global", "combat_overrides", "esp", "misc"};
 
-// Nesting depth of the raw text, before anything is built from it: a file of a million brackets must not reach the
-// parser or any recursive walk.
 [[nodiscard]] bool nesting_within_limit(const std::string_view bytes) noexcept
 {
     int depth = 0;
@@ -51,7 +49,6 @@ constexpr std::array<std::string_view, 4> k_sections{"combat_global", "combat_ov
     return true;
 }
 
-// Every value of the document stays small and finite. Depth is already bounded, so the recursion is too.
 [[nodiscard]] bool values_within_limits(const json& value, std::size_t& nodes)
 {
     if (++nodes > k_max_nodes)
@@ -91,7 +88,6 @@ constexpr std::array<std::string_view, 4> k_sections{"combat_global", "combat_ov
     }
 }
 
-// Only the known sections are kept; each must decode with the right types into a copy of the settings.
 [[nodiscard]] std::expected<json, problem> checked_settings(const json& source)
 {
     if (!source.is_object())
@@ -114,7 +110,6 @@ constexpr std::array<std::string_view, 4> k_sections{"combat_global", "combat_ov
     return settings;
 }
 
-// Length of the UTF-8 sequence starting at `lead`, or 0 when `lead` cannot start one.
 [[nodiscard]] std::size_t sequence_length(const unsigned char lead) noexcept
 {
     if (lead < 0x80)
@@ -127,7 +122,7 @@ constexpr std::array<std::string_view, 4> k_sections{"combat_global", "combat_ov
         return 4;
     return 0;
 }
-} // namespace
+}
 
 const char* describe(const problem value) noexcept
 {
@@ -299,4 +294,4 @@ std::wstring file_stem_for(const std::string_view name)
             return L"_" + stem;
     return stem;
 }
-} // namespace config::file
+}

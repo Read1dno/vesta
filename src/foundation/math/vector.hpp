@@ -207,4 +207,4 @@ void basis_from_angles(const vec3& angles, vec3& forward, vec3& right, vec3& up)
 [[nodiscard]] float wrap_yaw(float yaw) noexcept;
 [[nodiscard]] vec3 rotate(const rotation& orientation, const vec3& value) noexcept;
 
-} // namespace foundation
+}

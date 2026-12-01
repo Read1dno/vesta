@@ -1,4 +1,5 @@
 #include <stdafx.hpp>
+#include <features/misc/buy_loadout.hpp>
 #include <platform/windows/storage.hpp>
 #include <diagnostics/health.hpp>
 #include <ui/presentation.hpp>
@@ -16,7 +17,9 @@
 #include <ui/menu/menu.hpp>
 #include <ui/overlay/input.hpp>
 #include <imgui.h>
+#include <algorithm>
 #include <unordered_map>
+#include <array>
 #include <cstdio>
 #include <imgui_internal.h>
 #include <d3d11.h>
@@ -24,6 +27,7 @@
 
 #include <ui/menu/internal.hpp>
 #include <ui/menu/library_widgets.hpp>
+#include <ui/menu/manual_bind_rows.hpp>
 #include <dxgi.h>
 #include <wrl/client.h>
 #include <ui/menu/card_metrics.hpp>
@@ -41,10 +45,8 @@ enum class report_outcome
     saved,
     failed
 };
-report_outcome g_report_outcome{}; // Render thread only.
+report_outcome g_report_outcome{};
 
-// The "System" line of a bug report: Windows build number and the first graphics adapter's marketing name. Neither
-// identifies a person; both are what the issue template asks for.
 std::string system_summary()
 {
     std::string text;
@@ -75,7 +77,6 @@ std::string system_summary()
     return text;
 }
 
-// One user-initiated action: write the report; only fixed state names go into the summary.
 void export_diagnostic_report()
 {
     namespace readiness = diagnostics::readiness;
@@ -101,34 +102,21 @@ void open_log_folder()
 void draw_general_tab()
 {
     auto& p = config::general_settings;
-    // Left: automation first, then the movement binds; right: the action binds and support. Both columns stay below the
-    // page height (568) with the support status line shown, so nothing scrolls.
     card_in_column("automation", "AUTOMATION", 1, 0, [&] { toggle_row("Auto Accept Match", p.auto_accept); });
-    // The game's own binds: what the features press (movement, attack, use, reload, buy menu) has to match them.
     auto& keys = p.m_game_controls;
-    card_in_column("game_movement", "GAME MOVEMENT BINDS", 7, 0,
+    const auto draw_bind_rows = [&](std::span<const menu::manual_bind_row> rows)
+    {
+        for (const auto& row : rows)
+            keybind_row(row.label, keys.*row.value, row.keyboard_only, true, menu::first_shared_bind(keys, row));
+    };
+    card_in_column("game_movement", "GAME MOVEMENT BINDS", static_cast<int>(menu::movement_bind_rows.size()), 0,
+                   [&] { draw_bind_rows(menu::movement_bind_rows); });
+    card_in_column("game_actions", "GAME ACTION BINDS", static_cast<int>(menu::action_bind_rows.size()) + 1, 1,
                    [&]
                    {
-                       keybind_row("Forward", keys.forward, true, true);
-                       keybind_row("Back", keys.back, true, true);
-                       keybind_row("Left", keys.left, true, true);
-                       keybind_row("Right", keys.right, true, true);
-                       keybind_row("Walk", keys.walk, true, true);
-                       keybind_row("Duck", keys.duck, true, true);
-                       keybind_row("Jump", keys.jump, true, true);
+                       draw_bind_rows(menu::action_bind_rows);
+                       reset_manual_binds_row(keys);
                    });
-    card_in_column("game_actions", "GAME ACTION BINDS", 6, 1,
-                   [&]
-                   {
-                       keybind_row("Attack", keys.attack, false, true);
-                       keybind_row("Secondary Attack", keys.attack2, false, true);
-                       keybind_row("Use", keys.use, true, true);
-                       keybind_row("Reload Weapon", keys.reload, true, true);
-                       keybind_row("Buy Menu", keys.buy_menu, true, true);
-                       if (button_row("Reset Game Binds", "Reset", row_action_icon::none))
-                           keys = {};
-                   });
-    // A short status under the engine rows: the last report, or a crash of the previous session.
     const char* status{};
     bool status_failed{};
     if (g_report_outcome != report_outcome::none)
@@ -286,10 +274,13 @@ void draw_movement_tab()
 void draw_walk_bot_tab()
 {
     auto& walk = config::general_settings.m_walk_bot;
-    card_in_column("walk_bot", "WALK BOT", 5, 0,
+    const bool show_children = walk.enabled;
+    card_in_column("walk_bot", "WALK BOT", show_children ? 5 : 1, 0,
                    [&]
                    {
                        toggle_row("Enable Walk Bot", walk.enabled);
+                       if (!show_children || !walk.enabled)
+                           return;
                        static constexpr const char* sources[]{"Random Points", "Recorded Routes"};
                        select_row("Routes", walk.mode, sources);
                        walk.mode = std::clamp(walk.mode, 0, config::general_profile::walk_bot::mode_count - 1);
@@ -297,6 +288,32 @@ void draw_walk_bot_tab()
                        toggle_row("Turn Camera", walk.look);
                        toggle_row("Break Obstacles", walk.breakables);
                    });
+    if (!walk.enabled)
+    {
+
+        static constexpr std::array child_cards{"walk_combat", "walk_display", "walk_round", "walk_match"};
+        const auto& gui = *ImGui::GetCurrentContext();
+        const auto popup_level = gui.BeginPopupStack.Size;
+        if (popup_level < gui.OpenPopupStack.Size)
+        {
+            auto* parent = ImGui::GetCurrentWindow();
+            const auto* popup = gui.OpenPopupStack[popup_level].Window;
+            for (auto* owner = popup ? popup->ParentWindow : nullptr; owner && owner != parent;
+                 owner = owner->ParentWindow)
+            {
+                if (owner->ParentWindow == parent &&
+                    std::ranges::any_of(child_cards, [&](const char* id) { return owner->ChildId == parent->GetID(id); }))
+                {
+                    ImGui::ClosePopupToLevel(popup_level, true);
+                    break;
+                }
+            }
+        }
+        return;
+    }
+    if (!show_children)
+        return;
+
     card_in_column("walk_combat", "COMBAT", 3, 0,
                    [&]
                    {
@@ -305,8 +322,6 @@ void draw_walk_bot_tab()
                        toggle_row("Autofire (Triggerbot Settings)", walk.autofire);
                        toggle_row("React To Hits", walk.react_to_hits);
                    });
-    // Recording: press the key, walk the route yourself (jumps and crouches are kept), press it again. Routes are
-    // kept per map and side and played by "Recorded Routes".
     card_in_column(
         "walk_display", "ROUTE DISPLAY", 3, 1,
         [&]
@@ -323,8 +338,6 @@ void draw_walk_bot_tab()
                                  color_row("Mesh Color", walk.mesh_color);
                                  slider_row("Mesh Distance", walk.mesh_distance, 200.0f, 4000.0f, "u", 50.0f);
                              });
-            // Recording: press the key, walk the route yourself (jumps and crouches are kept), press it
-            // again. Routes are kept per map and side and played by "Recorded Routes"; the switch draws them.
             toggle_popup_row("Recorded Routes", walk.show_recordings, 2,
                              [&]
                              {
@@ -334,14 +347,12 @@ void draw_walk_bot_tab()
                                          platform::windows::runtime_storage::paths().root / L"walkbot");
                              });
         });
-    // Auto buy, in the switch's popup: one preset per mode (or the default one), each a list of buy-menu codes with a
-    // side and a money condition ("25" for CT under $2000), items added and removed as needed.
     using walk_settings = config::general_profile::walk_bot;
     walk.buy_edit = std::clamp(walk.buy_edit, 0, static_cast<int>(walk_settings::buy_mode_count) - 1);
     auto& preset = walk.buy_presets[static_cast<std::size_t>(walk.buy_edit)];
     preset.count = std::clamp(preset.count, 0, walk_settings::k_buy_items);
     const bool preset_editable = walk.buy_edit == walk_settings::buy_default || preset.custom;
-    const int buy_rows = 1 + (walk.buy_edit != walk_settings::buy_default ? 1 : 0) +
+    const int buy_rows = 2 + (walk.buy_edit != walk_settings::buy_default ? 1 : 0) +
                          (preset_editable ? 1 + preset.count + (preset.count < walk_settings::k_buy_items ? 1 : 0) : 0);
     card_in_column(
         "walk_round", "ROUND", 2, 1,
@@ -354,6 +365,9 @@ void draw_walk_bot_tab()
                     static constexpr const char* presets[]{"Default", "Premier", "Competitive",
                                                            "Wingman", "Casual",  "Deathmatch"};
                     select_row("Preset", walk.buy_edit, presets);
+                    static constexpr const char* profile_sides[]{"Terrorists", "Counter-Terrorists"};
+                    select_row("Side Profile", walk.buy_side_edit, profile_sides);
+                    walk.buy_side_edit = std::clamp(walk.buy_side_edit, 0, 1);
                     if (walk.buy_edit != walk_settings::buy_default)
                         toggle_row("Own Preset", preset.custom);
                     if (!preset_editable)
@@ -363,20 +377,28 @@ void draw_walk_bot_tab()
                     for (int i = 0; i < preset.count; ++i)
                     {
                         auto& item = preset.items[static_cast<std::size_t>(i)];
-                        // The row names the item by its code and condition; the popup edits it.
-                        static constexpr const char* side_names[]{"", " T", " CT"};
+                        if (item.side != 0 && item.side != walk.buy_side_edit + 1)
+                            continue;
+                        static const auto weapons = [] {
+                            std::array<const char*, features::misc::buy_logic::weapons.size()> names{};
+                            for (std::size_t k=0;k<names.size();++k) names[k]=features::misc::buy_logic::weapons[k].name;
+                            return names;
+                        }();
+                        const auto weapon = std::clamp(item.weapon, 0, walk_settings::k_buy_weapon_count - 1);
+                        static constexpr const char* side_names[]{"", "  T", "  CT"};
+                        const auto name = weapons[weapon];
                         const auto label =
-                            std::format("{} {}{}{}", render::localization::tr("Item"),
-                                        item.code[0] ? item.code.data() : "?", side_names[std::clamp(item.side, 0, 2)],
-                                        item.money_rule == 1   ? std::format(" < ${}", item.money)
-                                        : item.money_rule == 2 ? std::format(" >= ${}", item.money)
-                                                               : std::string{});
+                            std::format("{}{}{}{}", name, side_names[std::clamp(item.side, 0, 2)],
+                                        item.money_rule == 1   ? std::format("  < ${}", item.money)
+                                        : item.money_rule == 2 ? std::format("  ≥ ${}", item.money)
+                                                               : std::string{},
+                                        weapon ? "" : "  —");
                         const auto row = std::format("{}###buy_item_{}", label, i);
                         settings_popup_row(row.c_str(), 6,
                                            [&]
                                            {
                                                toggle_row("Enabled", item.enabled);
-                                               text_input_row("Buy Code", item.code.data(), item.code.size());
+                                               select_row("Weapon", item.weapon, weapons);
                                                static constexpr const char* sides[]{"Both Sides", "T", "CT"};
                                                select_row("Side", item.side, sides);
                                                static constexpr const char* rules[]{"Any Money", "Less Than",
@@ -385,7 +407,7 @@ void draw_walk_bot_tab()
                                                slider_row("Amount", item.money, 0, 16000, "$");
                                                if (button_row("Remove Item", "Remove", row_action_icon::none))
                                                    remove = i;
-                                           });
+                                           }, features::misc::buy_logic::weapons[weapon].icon);
                     }
                     if (remove >= 0)
                     {
@@ -396,7 +418,9 @@ void draw_walk_bot_tab()
                     if (preset.count < walk_settings::k_buy_items &&
                         button_row("Add Item", "Add", row_action_icon::none))
                     {
-                        preset.items[static_cast<std::size_t>(preset.count)] = {true, {}, 0, 0, 2000};
+                        const auto side = walk.buy_side_edit + 1;
+                        const auto weapon = side == 1 ? 25 : 26;
+                        preset.items[static_cast<std::size_t>(preset.count)] = {true, {}, side, 0, 0, weapon};
                         ++preset.count;
                     }
                 });
@@ -535,7 +559,7 @@ void draw_configs_tab()
 {
     draw_config_library();
 }
-} // namespace
+}
 
 void menu_t::draw_misc()
 {
@@ -564,4 +588,4 @@ void menu_t::draw_misc()
     ImGui::EndChild();
     ImGui::PopStyleVar();
 }
-} // namespace ui
+}

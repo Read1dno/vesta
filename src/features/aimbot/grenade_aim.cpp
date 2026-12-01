@@ -437,4 +437,4 @@ void grenade_aim_t::smooth_aim(const foundation::vec3& eye_pos, const foundation
     }
 }
 
-} // namespace features::aimbot
+}

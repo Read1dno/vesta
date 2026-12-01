@@ -15,7 +15,6 @@ public:
         if (!weapon || !std::isfinite(time) || time < 0 || prediction_tick <= 0 || prediction_tick < m_confirmed_tick)
             return false;
         select_weapon(weapon);
-        // Prediction can retract last-shot time without retracting this input.
         return true;
     }
 
@@ -55,4 +54,4 @@ private:
     int m_submitted_tick{}, m_confirmed_tick{};
     bool m_pending{};
 };
-} // namespace simulation
+}

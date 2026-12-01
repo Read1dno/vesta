@@ -68,8 +68,6 @@ template<typename Style, typename Layout>
         }
     }
 
-    // Separators are painted after the fill so every module stays visually
-    // independent at any value, including partially filled blocks.
     const auto segments = std::clamp(style.segments, 1, 10);
     const auto gap = std::clamp(style.segment_gap, 0.0f, 4.0f) * layout.scale;
     if (segments > 1 && gap > 0.0f)
@@ -119,7 +117,6 @@ void paint_status_icon(render::draw::draw_list& draw_list, status_icon icon, flo
     {
         case status_icon::kit:
         case status_icon::defusing:
-            // Compact pliers: two jaws, crossed arms and two handle loops.
             stroke(x + s * 0.24f, y + s * 0.18f, x + s * 0.76f, y + s * 0.82f);
             stroke(x + s * 0.76f, y + s * 0.18f, x + s * 0.24f, y + s * 0.82f);
             draw_list.add_circle(x + s * 0.22f, y + s * 0.82f, s * 0.13f, outline, 12, line + 2.0f);
@@ -156,14 +153,13 @@ void paint_status_icon(render::draw::draw_list& draw_list, status_icon icon, flo
             stroke(x + s * 0.18f, y + s * 0.25f, cx, y + s * 0.08f);
             break;
         default:
-            // Remaining flags keep a compact, language-independent badge.
             draw_list.add_circle(cx, cy, s * 0.35f, outline, 16, line + 2.0f);
             draw_list.add_circle(cx, cy, s * 0.35f, color, 16, line);
             stroke(cx, cy, cx + s * 0.22f, cy - s * 0.22f);
             break;
     }
 }
-} // namespace
+}
 
 void player_t::render(render::draw::draw_list& draw_list, const std::shared_ptr<const game::player_pose_frame>& frame)
 {
@@ -301,12 +297,9 @@ void player_t::paint_offscreen_markers(render::draw::draw_list& draw_list,
     const auto center_y = static_cast<float>(display.second) * 0.5f;
 
     const auto size = std::max(6.0f, cfg.size);
-    // Keep the ring on screen even at large radii so the arrow head can never be
-    // pushed past the viewport edge.
     const auto max_radius = std::max(20.0f, std::min(center_x, center_y) - size * 2.0f);
     const auto radius = std::clamp(cfg.radius, 20.0f, max_radius);
 
-    // Same view-projection matrix game::camera_state::project() uses, read once.
     const auto m = game::camera().matrix();
     if (m[3][3] == 0.0f)
     {
@@ -346,22 +339,17 @@ void player_t::paint_offscreen_markers(render::draw::draw_list& draw_list,
         auto ndc_y = clip_y / clip_w;
         const bool behind = clip_w < 0.0f;
 
-        // In front of the near plane and inside the viewport -> the player is on
-        // screen and the normal ESP already covers them.
         if (!behind && std::abs(ndc_x) <= 1.0f && std::abs(ndc_y) <= 1.0f)
         {
             continue;
         }
 
-        // A target behind the camera has its projection mirrored through the
-        // origin; flip it back so the arrow points the correct way.
         if (behind)
         {
             ndc_x = -ndc_x;
             ndc_y = -ndc_y;
         }
 
-        // Screen space: +x is right, +y is down (ndc_y points up).
         auto dir_x = ndc_x;
         auto dir_y = -ndc_y;
         const auto length = std::sqrt(dir_x * dir_x + dir_y * dir_y);
@@ -384,8 +372,6 @@ void player_t::paint_offscreen_markers(render::draw::draw_list& draw_list,
         const auto saved_flags = canvas->Flags;
         canvas->Flags |= ImDrawListFlags_AntiAliasedFill | ImDrawListFlags_AntiAliasedLines;
 
-        // Start with a regular triangle. The fourth vertex is the exact centre
-        // of its base moved halfway along the altitude toward the tip.
         const auto tip_forward = size * 0.78f;
         const auto base_forward = -size * 0.52f;
         const auto tip = point(tip_forward, 0.0f);
@@ -468,7 +454,6 @@ void player_t::paint_threat_highlights(render::draw::draw_list& draw_list, const
 
             const auto& bone_data = bones.bones[static_cast<std::size_t>(target_hb->bone)];
 
-            // mins/maxs are the two capsule axis points in bone space, not a bounding box.
             const auto capsule = game::place_hitbox(bone_data, *target_hb);
             const auto cap_a = capsule.start;
             const auto cap_b = capsule.end;
@@ -482,7 +467,6 @@ void player_t::paint_threat_highlights(render::draw::draw_list& draw_list, const
                 continue;
             }
 
-            // Screen radius: project a point on the capsule surface perpendicular to the view.
             const auto view_dir = (center_world - eye_pos).normalized();
             auto perp = (cap_b - cap_a).cross(view_dir);
             const auto pl = perp.length();
@@ -515,27 +499,22 @@ void player_t::paint_threat_highlights(render::draw::draw_list& draw_list, const
                 continue;
             }
 
-            // Alpha comes from the chosen colour (plus a highlight when damage is taken).
             const auto flash_boost = use_color_alpha ? 0.0f : damage_flash * 60.0f;
             const auto final_alpha =
                 static_cast<std::uint8_t>(std::min(static_cast<float>(base_color.a) + flash_boost, 255.0f));
 
             const auto fill_color = render::draw::rgba(base_color.r, base_color.g, base_color.b, final_alpha);
 
-            // Outline: the outline_alpha slider is scaled by the colour alpha.
             const auto outline_alpha =
                 static_cast<std::uint8_t>(cfg.outline_alpha * (static_cast<float>(base_color.a) / 255.0f));
             const auto outline_color = render::draw::rgba(base_color.r, base_color.g, base_color.b, outline_alpha);
 
-            // Draw the pill as one convex polygon: a line plus end circles
-            // would overlap, add up alpha and make the capsule opaque.
             const auto dx = sb.x - sa.x;
             const auto dy = sb.y - sa.y;
             const auto axis_len = std::sqrt(dx * dx + dy * dy);
 
             if (axis_len < 1.0f)
             {
-                // The axis collapses on screen: draw a circle.
                 draw_list.add_circle_filled(sa.x, sa.y, screen_radius, fill_color, 24);
 
                 if (cfg.outline_thickness > 0.0f)
@@ -552,7 +531,6 @@ void player_t::paint_threat_highlights(render::draw::draw_list& draw_list, const
             std::array<float, (cap_segments + 1) * 4> pts{};
             int n = 0;
 
-            // Half circle around A (the side away from B), then around B.
             for (int s = 0; s <= cap_segments; ++s)
             {
                 const auto a = phi + pi * 0.5f + pi * static_cast<float>(s) / cap_segments;
@@ -673,7 +651,6 @@ void player_t::paint_head_marker(render::draw::draw_list& draw_list, const game:
         return;
     }
 
-    // The head grows or shrinks with the big head mutator: the circle follows the scaled hitbox.
     const auto head = game::place_hitbox(bones.bones[head_hb->bone], *head_hb);
     const auto center_world = head.center();
 
@@ -887,8 +864,6 @@ void player_t::paint_weapon_label(render::draw::draw_list& draw_list, const game
         const render::draw::rgba pin_color{235, 65, 70, cfg.icon_color.a};
         if (player.weapon.pin_pulled)
         {
-            // A primed grenade is a state, not an ammo fraction: paint the whole
-            // glyph red so it cannot be confused with the ordinary ammo mask.
             draw_list.add_text(icon_x, icon_y, icon, &icon_font, pin_color, render::draw::text_style::outlined);
         }
         else if (cfg.ammo.enabled && ammo_valid)
@@ -982,8 +957,6 @@ void player_t::paint_status_labels(render::draw::draw_list& draw_list, render::d
         const auto distance = game::camera().origin().distance(player.origin) * 0.01905f;
         append(true, std::format("{:.0f}m", distance), flags.distance_style, status_icon::distance);
     }
-    // Icon flags are deliberately appended last so they always sit below every
-    // textual status regardless of which subset is currently enabled.
     append(flags.has(flag::kit) && player.has_defuser, "kit", flags.kit_style, status_icon::kit);
     append(flags.has(flag::flashed) && player.is_flashed, "flashed", flags.flashed_style, status_icon::flashed);
 
@@ -998,7 +971,6 @@ void player_t::paint_status_labels(render::draw::draw_list& draw_list, render::d
             {
                 auto kit_font = *icon_font;
                 kit_font.font_size = 15.0f * layout.scale * line.style->scale;
-                // Verified from the embedded font cmap/preview: 'r' is the pliers glyph.
                 draw_list.add_text(x, y, "r", &kit_font, line.style->color, render::draw::text_style::outlined);
                 y += render::draw::measure_text("r", &kit_font).second;
             }
@@ -1012,7 +984,6 @@ void player_t::paint_status_labels(render::draw::draw_list& draw_list, render::d
         {
             auto flash_font = *icon_font;
             flash_font.font_size = 15.0f * layout.scale * line.style->scale;
-            // 'i' is the flashbang glyph in the bundled CS weapon font.
             draw_list.add_text(x, y, "i", &flash_font, line.style->color, render::draw::text_style::outlined);
             y += render::draw::measure_text("i", &flash_font).second;
         }
@@ -1050,4 +1021,4 @@ std::string_view player_t::weapon_glyph(const std::string_view weapon_name)
     return match->second;
 }
 
-} // namespace features::visuals
+}

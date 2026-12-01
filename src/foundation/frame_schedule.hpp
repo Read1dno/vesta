@@ -31,7 +31,6 @@ public:
             m_deadline = now;
             return;
         }
-        // Preserve phase after a short timer overshoot; never replay missed frames.
         m_deadline += m_period;
         if (m_deadline <= now)
             m_deadline = now + m_period;
@@ -45,4 +44,4 @@ private:
     time_point m_deadline{};
 };
 
-} // namespace foundation
+}

@@ -31,13 +31,12 @@ bool write_marker(const std::filesystem::path& configs)
     out.flush();
     if (!out)
     {
-        // The guide then shows again on the next start; nothing else depends on the marker.
         diagnostics::process_log().warning("[guide] cannot write guide.done");
         return false;
     }
     return true;
 }
-} // namespace
+}
 
 void evaluate(const bool profile_existed, const std::filesystem::path& configs)
 {
@@ -50,7 +49,6 @@ void evaluate(const bool profile_existed, const std::filesystem::path& configs)
     }
     if (profile_existed)
     {
-        // A returning user updated Vesta: do not greet them as a new one.
         static_cast<void>(write_marker(configs));
         g_pending.store(false, std::memory_order_release);
         return;
@@ -76,4 +74,4 @@ void repeat(const std::filesystem::path& configs)
         diagnostics::process_log().warning("[guide] cannot remove guide.done: {}", error.message());
     g_pending.store(true, std::memory_order_release);
 }
-} // namespace config::first_run
+}

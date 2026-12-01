@@ -40,16 +40,12 @@ public:
     world_sampler(const world_sampler&) = delete;
     world_sampler& operator=(const world_sampler&) = delete;
 
-    // Connects the sampler to the process and addresses it reads; until then it samples nothing.
     void bind(const memory_services& services, const address_catalog& addresses) noexcept;
-    // Whether nothing solid lies between two points; provided by the map geometry. Until it is set, every
-    // visibility test fails (no player is reported visible).
     using line_of_sight_test = bool (*)(const foundation::vec3& from, const foundation::vec3& to);
     void set_line_of_sight(const line_of_sight_test test) noexcept
     {
         m_line_of_sight.store(test, std::memory_order_release);
     }
-    // `menu_open`: the menu is a consumer of every player; it is the caller's state, not read from the UI here.
     void run(bool menu_open);
     [[nodiscard]] bool entity_directory_requested(bool menu_open) const;
     void set_script_demand(const script_data_demand demand) noexcept
@@ -74,7 +70,6 @@ public:
                            std::uintptr_t only_pawn = 0, std::uintptr_t only_controller = 0) const;
 
 private:
-    // Name, model and weapon caches and the per-pass scratch lists, kept between passes of the game worker.
     struct caches;
 
     const memory_services* m_services{};
@@ -88,7 +83,6 @@ private:
         return test && test(from, to);
     }
 
-    // Context shared by the steps of one player pass: settings snapshot, camera origin and pass time.
     struct player_pass;
     struct legit_fade_state;
 
@@ -143,10 +137,8 @@ private:
         std::chrono::steady_clock::time_point timestamp{};
     };
     std::unordered_map<std::uintptr_t, cached_player_bones> m_last_valid_bones{};
-    // Hitbox geometry caches, one per reading thread: the game worker (run) and the seed reader
-    // (seed_players_into, called only from the seed trigger thread).
     hitbox_catalog::geometry_cache m_hitbox_cache{};
     mutable hitbox_catalog::geometry_cache m_seed_hitbox_cache{};
 };
 
-} // namespace game
+}

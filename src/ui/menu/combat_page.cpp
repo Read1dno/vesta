@@ -34,4 +34,4 @@ void menu_t::end_combat_page()
     ImGui::EndChild();
     ImGui::PopStyleVar();
 }
-} // namespace ui
+}

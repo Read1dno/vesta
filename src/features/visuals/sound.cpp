@@ -22,8 +22,6 @@ void sound_t::on_render(render::draw::draw_list& draw_list)
 
     if (cfg.local_sync != m_last_local_sync)
     {
-        // Events created under the other policy do not carry enough information
-        // to decide whether they were audible at their original timestamp.
         m_events.clear();
         m_last_local_sync = cfg.local_sync;
     }
@@ -70,8 +68,6 @@ void sound_t::on_render(render::draw::draw_list& draw_list)
         it->second = player.emit_sound_time;
     }
 
-    // A whole session of reconnects would otherwise let the map grow unbounded;
-    // pawn pointers are reused, so clearing it just re-seeds on the next frame.
     if (m_last_emit.size() > 256)
     {
         m_last_emit.clear();
@@ -80,7 +76,6 @@ void sound_t::on_render(render::draw::draw_list& draw_list)
 
     const float duration = std::max(0.2f, cfg.duration);
 
-    // Expire finished rings first, then draw the survivors.
     std::erase_if(m_events,
                   [&](const event& e) { return std::chrono::duration<float>(now - e.spawn).count() >= duration; });
 
@@ -88,8 +83,8 @@ void sound_t::on_render(render::draw::draw_list& draw_list)
     {
         const float age = std::chrono::duration<float>(now - e.spawn).count();
         const float t = std::clamp(age / duration, 0.0f, 1.0f);
-        const float fade = 1.0f - t;                                // 1 -> 0 over the life
-        const float ring_radius = cfg.radius * (0.35f + 0.65f * t); // expands outward
+        const float fade = 1.0f - t;
+        const float ring_radius = cfg.radius * (0.35f + 0.65f * t);
         draw_ring(draw_list, e.position, ring_radius, cfg.color, fade);
     }
 }
@@ -110,8 +105,6 @@ void sound_t::draw_ring(render::draw::draw_list& draw_list, const foundation::ve
         const auto screen = game::camera().project(world);
         if (!game::camera().projection_valid(screen))
         {
-            // Any point behind the near plane makes the ring's projection nonsense;
-            // skip the whole ring rather than draw a wild streak across the screen.
             return;
         }
         points[i] = screen;
@@ -128,4 +121,4 @@ void sound_t::draw_ring(render::draw::draw_list& draw_list, const foundation::ve
     }
 }
 
-} // namespace features::visuals
+}

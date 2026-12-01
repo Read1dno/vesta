@@ -24,7 +24,7 @@ void save(const std::filesystem::path& path, const nlohmann::json& value)
     std::ofstream file(path, std::ios::trunc);
     file << value.dump(2) << '\n';
 }
-} // namespace
+}
 void initialize()
 {
     if (!simulation::shot_trace::enabled())
@@ -92,7 +92,6 @@ void initialize()
     }
     catch (...)
     {
-        // The trace session is diagnostics only; a failure never changes a firing decision.
         diagnostics::process_log().warning("[trace] session not started: {}", diagnostics::current_exception_message());
     }
 }
@@ -104,4 +103,4 @@ void shutdown() noexcept
         sampler.join();
     }
 }
-} // namespace app::trace_session
+}

@@ -40,8 +40,6 @@ public:
     void render(render::draw::draw_list& draw_list, const std::shared_ptr<const game::player_pose_frame>& frame);
     [[nodiscard]] static std::string_view weapon_glyph(std::string_view weapon_name);
 
-    // Shared with the ESP editor preview so it cannot silently drift away
-    // from the exact in-game skeleton and threat-hitbox bone sets.
     inline static constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 18> skeleton_connections{{
         {1, 2},
         {2, 3},
@@ -192,8 +190,6 @@ private:
 
     void draw_planted_bomb(render::draw::draw_list& draw_list, const bomb_data& data,
                            const config::visual_profile::bomb& cfg, float current_time) const;
-    // Safe zone from client.dll's exact native damage formula; marching squares
-    // runs directly over the computed damage on a 10-unit grid.
     void draw_safe_zone(render::draw::draw_list& draw_list, const bomb_data& data,
                         const config::visual_profile::bomb& cfg, int local_health);
     void rebuild_safe_zone(const foundation::vec3& center, std::int32_t site, float threshold, int bands,
@@ -269,9 +265,7 @@ public:
     radar_t(const radar_t&) = delete;
     radar_t& operator=(const radar_t&) = delete;
 
-    // Game worker: finds the game's radar panel and its map transform.
     void tick();
-    // Render thread: draws enemies and grenades onto that panel.
     void on_render(render::draw::draw_list& draw_list);
 
 private:
@@ -372,10 +366,10 @@ public:
 private:
     struct tracer_t
     {
-        foundation::vec3 start;                // one shoot origin per bullet
-        std::vector<foundation::vec3> impacts; // this bullet's holes (entry/exit/final)
+        foundation::vec3 start;
+        std::vector<foundation::vec3> impacts;
         std::chrono::steady_clock::time_point timestamp;
-        float shot_time{}; // game timestamp; groups one bullet's holes
+        float shot_time{};
         bool exact{};
     };
     struct pending_shot_t
@@ -587,4 +581,4 @@ inline crosshair_t& crosshair()
     return value;
 }
 
-} // namespace features::visuals
+}

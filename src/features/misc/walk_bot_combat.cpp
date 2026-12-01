@@ -18,11 +18,9 @@ using namespace walk_detail;
 
 namespace
 {
-// What a player sees: the horizontal field of view of CS2's default 16:9 view, and a vertical one to match.
 constexpr float k_half_fov_yaw = 53.0f;
 constexpr float k_half_fov_pitch = 37.0f;
 
-// The centre of the head hitbox, or where a head would be.
 [[nodiscard]] foundation::vec3 head_of(const game::player_snapshot& other)
 {
     if (other.bones.is_valid())
@@ -36,7 +34,6 @@ constexpr float k_half_fov_pitch = 37.0f;
     return other.origin + foundation::vec3{0.0f, 0.0f, other.is_ducked ? 46.0f : 64.0f};
 }
 
-// How far `point` is from the middle of the view, as yaw and pitch offsets in degrees.
 [[nodiscard]] foundation::vec2 view_offset(const foundation::vec3& eye, const foundation::vec3& view,
                                            const foundation::vec3& point)
 {
@@ -45,13 +42,8 @@ constexpr float k_half_fov_pitch = 37.0f;
     const auto pitch = -degrees(std::atan2(to.z, std::hypot(to.x, to.y)));
     return {pitch - view.x, foundation::wrap_yaw(yaw - view.y)};
 }
-} // namespace
+}
 
-// What a player does about enemies. One in sight (inside the 106 degree view, nothing in between, not spawn-protected)
-// is fought: the feet stop and the view goes onto its head with the walk bot's own hand, the autofire shoots. A
-// spawn-protected one close by is watched and walked round sideways at a distance until it can be fought. A hit from
-// someone not in sight turns the view quickly to roughly where it came from (a player knows the side, not the spot)
-// while walking on; whoever shows up there is then fought.
 walk_bot_t::combat_plan walk_bot_t::combat(const player_state& player, const clock::time_point now)
 {
     const auto snapshot = config::get_runtime_snapshot();
@@ -70,28 +62,18 @@ walk_bot_t::combat_plan walk_bot_t::combat(const player_state& player, const clo
 
     const game::player_snapshot* fight = nullptr;
     float fight_score = 0.0f;
-    const game::player_snapshot* protected_one = nullptr;
-    float protected_distance = 1200.0f;
     for (const auto& other : *players)
     {
-        if (other.health <= 0 || !other.pawn || other.pawn == player.pawn || !game::local_player().is_enemy(other.team))
+
+
+        if (other.health <= 0 || !other.pawn || other.pawn == player.pawn || other.invulnerable ||
+            !game::local_player().is_enemy(other.team))
             continue;
         const auto head = head_of(other);
         const auto offset = view_offset(player.eye, player.view, head);
         const bool in_view = std::abs(offset.y) <= k_half_fov_yaw && std::abs(offset.x) <= k_half_fov_pitch;
         if (!in_view || !in_sight(head))
             continue;
-        if (other.invulnerable)
-        {
-            const auto distance = other.origin.distance(player.origin);
-            if (distance < protected_distance)
-            {
-                protected_distance = distance;
-                protected_one = &other;
-            }
-            continue;
-        }
-        // The one nearest the crosshair, and the one already fought when it is about as near.
         auto score = std::hypot(offset.x, offset.y) + other.origin.distance(player.origin) * 0.01f;
         if (other.pawn == m_fight_target)
             score *= 0.6f;
@@ -107,35 +89,16 @@ walk_bot_t::combat_plan walk_bot_t::combat(const player_state& player, const clo
         m_fight_target = fight->pawn;
         m_fight_seen_at = now;
         m_react_until = {};
-        return {combat_plan::kind::engage, {gaze::mode::fight, head_of(*fight), 0.0f}, {}};
+        return {combat_plan::kind::engage, {gaze::mode::fight, head_of(*fight), 0.0f}};
     }
-    // The enemy just fought stays the target for a moment after a sight line flickers (an arm, a box edge), so the
-    // view does not jump between it and a corner every tick.
     if (cfg.aim && m_fight_target && now - m_fight_seen_at < std::chrono::milliseconds(300))
         for (const auto& other : *players)
             if (other.pawn == m_fight_target && other.health > 0 && !other.invulnerable)
-                return {combat_plan::kind::engage, {gaze::mode::fight, head_of(other), 0.0f}, {}};
+                return {combat_plan::kind::engage, {gaze::mode::fight, head_of(other), 0.0f}};
     m_fight_target = 0;
-
-    if (protected_one)
-    {
-        // Sideways round it, keeping some distance; the side stays until it is blocked (then the other one).
-        const auto toward = flat_direction(protected_one->origin - player.origin);
-        const foundation::vec3 side{-toward.y * m_evade_side, toward.x * m_evade_side, 0.0f};
-        if (world.valid())
-        {
-            const auto knee = player.origin + foundation::vec3{0.0f, 0.0f, 26.0f};
-            if (world.trace_ray(knee, knee + side * 48.0f).hit)
-                m_evade_side = -m_evade_side;
-        }
-        const auto away = protected_distance < 450.0f ? toward * -0.5f : foundation::vec3{};
-        return {combat_plan::kind::evade, {gaze::mode::fight, head_of(*protected_one), 0.0f}, side + away};
-    }
 
     if (cfg.react_to_hits && hit)
     {
-        // The likely shooter: the nearest enemy that can see the player. Only its side is known: a quick turn (the
-        // fight's hand) goes there give or take 15 degrees, at its head height; once it is in view it is fought.
         const game::player_snapshot* shooter = nullptr;
         float nearest = 1e9f;
         for (const auto& other : *players)
@@ -165,7 +128,7 @@ walk_bot_t::combat_plan walk_bot_t::combat(const player_state& player, const clo
         m_react_until = now + std::chrono::milliseconds(std::uniform_int_distribution<int>(1200, 1600)(m_random));
     }
     if (now < m_react_until)
-        return {combat_plan::kind::react, {gaze::mode::fight, m_react_point, 0.0f}, {}};
+        return {combat_plan::kind::react, {gaze::mode::fight, m_react_point, 0.0f}};
     return {};
 }
-} // namespace features::misc
+}

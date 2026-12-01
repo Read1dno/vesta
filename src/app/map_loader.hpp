@@ -21,4 +21,4 @@ private:
     std::jthread m_worker;
 };
 
-} // namespace app
+}

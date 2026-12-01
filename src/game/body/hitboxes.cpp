@@ -13,17 +13,12 @@ namespace
 {
 constexpr std::size_t k_hitbox_stride = 0x70;
 constexpr int k_max_hitboxes = 40;
-// CHitBoxSet: hitbox count and the CHitBox array.
 constexpr std::uintptr_t k_set_count_offset = 0x28;
 constexpr std::uintptr_t k_set_array_offset = 0x30;
-// Used when the schema does not report CSkeletonInstance::m_modelState.
 constexpr std::uintptr_t k_default_model_state_offset = 0x160;
-// Bone driven by each hitbox index of the player model.
 constexpr std::array<int, 19> k_bone_map{7, 6, 1, 2, 3, 4, 5, 17, 20, 18, 21, 19, 22, 11, 15, 9, 10, 13, 14};
-// Model caches are dropped wholesale beyond this many scene nodes (players come and go between rounds).
 constexpr std::size_t k_max_cached_nodes = 256;
 
-// CHitBox field offsets; the layout changed between game updates and both are still accepted.
 struct field_layout
 {
     std::size_t mins;
@@ -33,12 +28,10 @@ struct field_layout
 };
 
 constexpr std::array<field_layout, 2> k_layouts{{
-    {0x20, 0x2C, 0x50, 0x38}, // m_vMinBounds, m_vMaxBounds, m_flShapeRadius, m_name
+    {0x20, 0x2C, 0x50, 0x38},
     {0x18, 0x24, 0x30, 0x00},
 }};
 
-// Path from the skeleton's model state to the hitbox set:
-// model_state + handle -> model handle -> CModel (+ intermediate, optionally dereferenced) + set -> CHitBoxSet.
 struct chain
 {
     std::uintptr_t handle_offset;
@@ -92,8 +85,6 @@ struct hitbox_array
     }
 };
 
-// A real CHitBox array is static and uniform, so most entries must pass the plausibility check under one layout;
-// a random buffer with a few lucky floats does not.
 [[nodiscard]] std::optional<hitbox_array> read_hitboxes(const std::uintptr_t model_state, const chain& path)
 {
     const auto& process = bound_memory().process;
@@ -154,7 +145,6 @@ struct hitbox_array
         hitbox.bone = index < static_cast<int>(k_bone_map.size()) ? k_bone_map[static_cast<std::size_t>(index)] : index;
         if (const auto name = field<std::uintptr_t>(entry, layout.name); is_user_pointer(name))
             static_cast<void>(bound_memory().process.copy(name, hitbox.name.data(), hitbox.name.size() - 1));
-        // The hitbox name is authoritative where the index order and the model disagree.
         const std::string_view name{hitbox.name.data()};
         if (name == "head")
             hitbox.bone = rules::joint_id::head;
@@ -166,7 +156,7 @@ struct hitbox_array
     }
     return result;
 }
-} // namespace
+}
 
 hitbox_catalog::set hitbox_catalog::query(const std::uintptr_t game_scene_node, geometry_cache* const cache) const
 {
@@ -188,7 +178,6 @@ hitbox_catalog::set hitbox_catalog::query(const std::uintptr_t game_scene_node, 
         }
     }
 
-    // The chain that worked last time first; the others only when it stops working.
     std::optional<hitbox_array> array;
     auto active = m_active_chain.load(std::memory_order_relaxed);
     if (active >= 0)
@@ -220,23 +209,22 @@ hitbox_catalog::set hitbox_catalog::query(const std::uintptr_t game_scene_node, 
 int hitbox_catalog::hitgroup_from_hitbox(const int hitbox) const
 {
     namespace group = rules::hitgroup;
-    // Hitbox indices of the current player models (0-18).
     switch (hitbox)
     {
         case 0:
         case 1:
-            return group::head; // head, neck
+            return group::head;
         case 2:
         case 3:
-            return group::stomach; // pelvis, spine 0
+            return group::stomach;
         case 4:
         case 5:
         case 6:
-            return group::chest; // spine 1-3
+            return group::chest;
         case 7:
         case 9:
         case 11:
-            return group::left_leg; // upper, lower, ankle
+            return group::left_leg;
         case 8:
         case 10:
         case 12:
@@ -244,7 +232,7 @@ int hitbox_catalog::hitgroup_from_hitbox(const int hitbox) const
         case 13:
         case 15:
         case 16:
-            return group::left_arm; // hand, upper, lower
+            return group::left_arm;
         case 14:
         case 17:
         case 18:
@@ -268,4 +256,4 @@ hitbox_catalog::set hitbox_catalog::snapshot() const
     return m_snapshot;
 }
 
-} // namespace game
+}

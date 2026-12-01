@@ -1,7 +1,5 @@
 #pragma once
 
-// Seed trigger research telemetry: per-second counters, impact probes and a raw trace file in the research log
-// folder. Compiled only into Debug builds configured with VESTA_SEED_LOG.
 #if defined(VESTA_SEED_LOG) && VESTA_SEED_LOG
 #include <diagnostics/log.hpp>
 #include <foundation/math/vector.hpp>
@@ -22,29 +20,29 @@ namespace features::aimbot::research
 
 struct seed_stats
 {
-    int scans{};           // ticks that reached the candidate evaluation
-    int no_enemy{};        // acquire phase found nobody in view
-    int window_skip{};     // outside the 60% scan window
-    int pending_skip{};    // previous press still being consumed
-    int held_skip{};       // button still held from the previous press
-    int not_ready{};       // ctx.weapon_ready was false
-    int snapshot_skip{};   // tick advanced while the snapshot was assembled
-    int restricted_skip{}; // restricted mode: ordinary trace missed
-    int hit_current{};     // hits_at_tick( current_tick )
-    int hit_target{};      // hits_at_tick( target_tick )
-    int hit_both{};        // both - the current fire condition
-    int guard_tick{};      // final re-validation: tick or window moved
-    int guard_angle{};     // final re-validation: quantized angle moved
-    int guard_bucket{};    // refused near a quantization boundary
-    int presses{};         // injected clicks
-    int shots{};           // observed m_iShotsFired increments after a press
-    int cmd_angles_ok{};   // usercmd ring read succeeded
-    int cmd_angles_fail{}; // fell back to eye + punch
-    int seq_ok{};          // command sequence drove the tick boundary
-    int seq_fail{};        // fell back to the tickcount boundary
-    int memo_hit{};        // command already decided, scan skipped
-    int stale_aim{};       // aim moved within its bucket between scan and press
-    int reaction_wait{};   // target not in view long enough yet
+    int scans{};
+    int no_enemy{};
+    int window_skip{};
+    int pending_skip{};
+    int held_skip{};
+    int not_ready{};
+    int snapshot_skip{};
+    int restricted_skip{};
+    int hit_current{};
+    int hit_target{};
+    int hit_both{};
+    int guard_tick{};
+    int guard_angle{};
+    int guard_bucket{};
+    int presses{};
+    int shots{};
+    int cmd_angles_ok{};
+    int cmd_angles_fail{};
+    int seq_ok{};
+    int seq_fail{};
+    int memo_hit{};
+    int stale_aim{};
+    int reaction_wait{};
 };
 
 
@@ -90,14 +88,12 @@ struct seed_remote_vector
 
 inline constexpr float g_scan_window_fraction = 0.60f;
 
-// Everything needed to re-derive either candidate's bullet after the fact.
 struct impact_probe
 {
     bool armed{};
     std::chrono::steady_clock::time_point at{};
     int queue_baseline{};
     int tick{};
-    // Same tick recovered from the command sequence instead of tickcount.
     int sequence_tick{};
     foundation::vec3 eye{};
     foundation::vec3 fwd{};
@@ -115,8 +111,6 @@ struct impact_probe
     foundation::vec3 raw_eye{};
     foundation::vec3 velocity{};
     bool predictive{};
-    // The target the seeded bullet was accepted against, so the poll can compare
-    // the velocity we led it by against the displacement it actually made.
     std::uintptr_t target_pawn{};
     foundation::vec3 target_origin{};
     foundation::vec3 target_velocity{};
@@ -173,7 +167,6 @@ struct probe_fit
 inline probe_fit g_fit_a{};
 inline probe_fit g_fit_b{};
 inline probe_fit g_fit_control{};
-// Candidate S: the tick recovered from the command sequence.
 inline probe_fit g_fit_sequence{};
 
 inline void impact_probe_poll(std::uintptr_t pawn, std::chrono::steady_clock::time_point now)
@@ -215,15 +208,12 @@ inline void impact_probe_poll(std::uintptr_t pawn, std::chrono::steady_clock::ti
     }
     const auto actual = to_impact * (1.0f / distance);
 
-    // Short range gives the origin error too much angular leverage to be worth
-    // including; it only adds variance.
     if (distance < 300.0f)
     {
         ++g_verdict_lost;
         return;
     }
 
-    // Invert the model the ray is built with: dir ~ fwd + right*x + up*y.
     const auto along = actual.dot(g_probe.fwd);
     if (along < 0.1f)
     {
@@ -234,13 +224,9 @@ inline void impact_probe_poll(std::uintptr_t pawn, std::chrono::steady_clock::ti
 
     const auto pred_a = probe_spread(g_probe, g_probe.tick);
     const auto pred_b = probe_spread(g_probe, g_probe.tick + 1);
-    // Control: a tick neither candidate can be. Its slope is what pure noise
-    // looks like for this data, so it calibrates the other two.
     const auto pred_control = probe_spread(g_probe, g_probe.tick + 37);
     const auto pred_sequence = probe_spread(g_probe, g_probe.sequence_tick);
 
-    // A bullet that penetrated or hit a player can land far off its own ray;
-    // such a sample says nothing about the seed and would dominate the fit.
     const auto observed_magnitude = std::sqrt(observed.x * observed.x + observed.y * observed.y);
     const auto predicted_magnitude = std::sqrt(pred_a.x * pred_a.x + pred_a.y * pred_a.y);
     if (observed_magnitude > std::max(0.02f, predicted_magnitude * 8.0f))
@@ -254,8 +240,6 @@ inline void impact_probe_poll(std::uintptr_t pawn, std::chrono::steady_clock::ti
     g_fit_control.add(observed, pred_control);
     g_fit_sequence.add(observed, pred_sequence);
 
-    // Direction versus radius. A cone that points correctly but is drawn the
-    // wrong size shows up as cosine near 1 with ratio away from 1.
     auto cosine = 0.0;
     auto ratio = 0.0;
     const auto pred_magnitude = std::sqrt(pred_a.x * pred_a.x + pred_a.y * pred_a.y);
@@ -264,7 +248,6 @@ inline void impact_probe_poll(std::uintptr_t pawn, std::chrono::steady_clock::ti
         cosine = (static_cast<double>(observed.x) * pred_a.x + static_cast<double>(observed.y) * pred_a.y) /
                  (static_cast<double>(observed_magnitude) * pred_magnitude);
         ratio = static_cast<double>(observed_magnitude) / pred_magnitude;
-        // 5 u/s is the same threshold the trigger itself treats as standing.
         (g_probe.speed > 5.0f ? g_shape_moving : g_shape_still).add(cosine, ratio);
     }
 
@@ -367,7 +350,6 @@ inline void seed_file_write(const std::string& line)
     }
 }
 
-// Set when a press is injected, consumed when the shot shows up.
 inline int g_press_sequence{-1};
 inline int g_press_tick{-1};
 inline std::chrono::steady_clock::time_point g_press_at{};
@@ -386,7 +368,6 @@ inline void seed_stats_flush(std::chrono::steady_clock::time_point now)
     g_seed_stats_at = now;
 
     const auto& s = g_seed_stats;
-    // Only speak up when the trigger was actually trying to do something.
     if (s.scans || s.presses || s.no_enemy)
     {
         game::bound_memory().log.info(
@@ -400,7 +381,7 @@ inline void seed_stats_flush(std::chrono::steady_clock::time_point now)
     }
     g_seed_stats = {};
 }
-} // namespace features::aimbot::research
+}
 
 #define VESTA_SEED_COUNT(field) (++::features::aimbot::research::g_seed_stats.field)
 #else

@@ -24,7 +24,6 @@ std::filesystem::path known_folder(const KNOWNFOLDERID& id)
     return path;
 }
 
-// A backslash or a drive-letter prefix means a file path may have leaked into a line.
 bool looks_like_path(std::string_view line) noexcept
 {
     if (line.find('\\') != std::string_view::npos)
@@ -42,7 +41,7 @@ void append_section(std::string& out, const std::filesystem::path& file, std::st
         return;
     std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
     if (text.size() > per_file_limit)
-        text.erase(0, text.size() - per_file_limit); // keep the newest part
+        text.erase(0, text.size() - per_file_limit);
     out += "--- ";
     out += title;
     out += '\n';
@@ -63,7 +62,7 @@ void append_section(std::string& out, const std::filesystem::path& file, std::st
         start = end + 1;
     }
 }
-} // namespace
+}
 
 std::filesystem::path desktop_directory()
 {
@@ -93,7 +92,6 @@ report_result export_report(const std::filesystem::path& logs_directory,
         {
             append_section(out, logs_directory / L"crash.previous.log", "crash.previous.log");
             append_section(out, logs_directory / L"crash.log", "crash.log");
-            // Oldest rotation first so the report reads chronologically.
             for (int i = 3; i >= 1; --i)
                 append_section(out, logs_directory / (L"journal." + std::to_wstring(i) + L".log"),
                                "journal." + std::to_string(i) + ".log");
@@ -131,4 +129,4 @@ report_result export_report(const std::filesystem::path& logs_directory,
     }
     return result;
 }
-} // namespace diagnostics
+}

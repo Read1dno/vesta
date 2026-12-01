@@ -214,8 +214,6 @@ void add_vertical_gradient_rounded(ImDrawList* draw, ImVec2 min, ImVec2 max, ImU
         auto& vertex = draw->VtxBuffer[i];
         const auto t = std::clamp((vertex.pos.y - min.y) / span, 0.0f, 1.0f);
         const auto desired = top_alpha + (bottom_alpha - top_alpha) * t;
-        // Existing alpha already carries the AA fringe (0 on the edge, top_alpha
-        // inside); scale it toward the desired per-row alpha to keep the fringe.
         const auto existing = static_cast<float>((vertex.col >> IM_COL32_A_SHIFT) & 0xff);
         const auto alpha = static_cast<int>(std::clamp(existing * (desired / top_alpha), 0.0f, 255.0f));
         vertex.col = IM_COL32(tr, tg, tb, alpha);
@@ -325,9 +323,9 @@ void draw_section_title(ImDrawList* draw, ImVec2 position, float line_end_x, std
             if (codepoint >= 'a' && codepoint <= 'z')
                 codepoint -= 0x20;
             else if (codepoint >= 0x430 && codepoint <= 0x44f)
-                codepoint -= 0x20; // lower-case Cyrillic
+                codepoint -= 0x20;
             else if (codepoint == 0x451)
-                codepoint = 0x401; // Cyrillic yo
+                codepoint = 0x401;
         }
 
         title_font->RenderChar(draw, title_size, {title_x, position.y}, IM_COL32(255, 255, 255, 217),
@@ -343,9 +341,8 @@ void draw_section_title(ImDrawList* draw, ImVec2 position, float line_end_x, std
     }
 }
 
-void begin_row(const char* label, float control_width)
+void begin_row(const char* label, float control_width, const char* glyph)
 {
-    // "text###id": the text is shown, the id keeps the row (and its popup) the same while the text changes.
     if (const auto* split = std::strstr(label, "###"))
     {
         ImGui::PushID(split + 3);
@@ -359,7 +356,17 @@ void begin_row(const char* label, float control_width)
     g_row_start_y_stack.push_back(y);
     ImGui::SetCursorPosY(y + 13.0f);
     const auto* translated = render::localization::tr(label);
-    const auto text_min = ImGui::GetCursorScreenPos();
+    auto text_min = ImGui::GetCursorScreenPos();
+    if (glyph)
+        if (const auto* icon = render::fonts().weapons_15; icon && icon->im_font)
+        {
+            auto* draw = ImGui::GetWindowDrawList();
+            const float glyph_width = icon->im_font->CalcTextSizeA(icon->font_size, FLT_MAX, 0.0f, glyph).x;
+            draw->AddText(icon->im_font, icon->font_size,
+                          {text_min.x, text_min.y + (ImGui::GetTextLineHeight() - icon->font_size) * 0.5f},
+                          packed(k_text_muted), glyph);
+            text_min.x += glyph_width + 8.0f;
+        }
     const auto label_max_x = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - control_width - 8.0f;
     if (label_max_x > text_min.x)
         ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), text_min,
@@ -547,7 +554,7 @@ selected_info_flag_style(config::visual_profile::player::info_flags& flags, int 
 
 [[nodiscard]] int chams_material_row_count(const config::visual_profile::chams::material& m)
 {
-    constexpr auto common = 3; // material, colour, wireframe
+    constexpr auto common = 3;
     switch (m.type)
     {
         case config::visual_profile::chams::shaded:
@@ -746,4 +753,4 @@ void end_cards()
     ImGui::Dummy({g_cards_width * 2.0f + 20.0f, std::max(0.0f, content_height - 20.0f)});
     ImGui::PopID();
 }
-} // namespace ui::menu::detail
+}

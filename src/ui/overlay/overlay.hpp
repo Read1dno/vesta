@@ -1,4 +1,5 @@
 #pragma once
+#include <features/misc/ui_session.hpp>
 #include <ui/overlay/hud.hpp>
 #include <d3d11.h>
 #include <dxgi.h>
@@ -58,8 +59,6 @@ public:
     [[nodiscard]] std::uint32_t ui_reference_height() const noexcept { return m_ui_reference_height; }
     [[nodiscard]] bool ui_uses_fullscreen_canvas() const noexcept { return m_ui_fullscreen_canvas; }
     [[nodiscard]] HWND hwnd() const { return m_hwnd; }
-    // The game is in front and in play. A game screen over the world (pause menu, team select, buy menu, console,
-    // popups) shows the system cursor, which the game hides in play: aim, triggers and scripted input stay off then.
     [[nodiscard]] bool combat_input_ready() const noexcept
     {
         if (!m_combat_input_ready.load(std::memory_order_acquire))
@@ -72,8 +71,6 @@ public:
 
     static inline std::atomic<bool> s_modal_active{false};
 
-    // What a file dialog started from the menu is for. The dialog runs on its own thread; the render thread carries
-    // out the choice at the start of a frame.
     enum class file_request : std::uint8_t
     {
         import_config,
@@ -86,12 +83,11 @@ private:
     friend struct menu_render_test_access;
     void ensure_gpu_effects();
 
-    // Render loop (render thread).
     enum class present_outcome : std::uint8_t
     {
         presented,
-        dropped,    // the compositor was still busy; the frame is discarded
-        recovering, // the surface is rebuilt before the next frame
+        dropped,
+        recovering,
         failed
     };
     bool run();
@@ -151,7 +147,6 @@ private:
     bool m_input_visible{false};
     bool m_obs_bypass_observed{};
     bool m_obs_bypass_initialized{};
-    // Misc > Engine priority levels as applied (-1: not yet), and the game's CPU class they were planned against.
     int m_cpu_priority_applied{-1};
     int m_gpu_priority_applied{-1};
     int m_game_priority_rank{-1};
@@ -159,11 +154,11 @@ private:
     bool m_overlay_visible{};
     bool m_content_suppressed{};
     bool m_window_tracking_active{};
-    bool m_window_in_band{}; // the overlay HWND lives in the SYSTEM_TOOLS band (see window_band.hpp)
+    bool m_window_in_band{};
     bool m_input_router_active{};
-    bool m_menu_interactive{};
+    features::misc::ui_session::pause_lease m_pause_lease{};
+    bool m_menu_input_allowed{};
     bool m_menu_hit_testing{};
-    bool m_game_menu_opened_by_overlay{};
     bool m_escape_was_down{};
     bool m_imgui_context_active{};
     bool m_imgui_win32_active{};
@@ -189,14 +184,12 @@ private:
     bool m_allow_tearing{};
     bool m_present_tearing_enabled{};
     bool m_resize_pending{};
-    // Timer pacing while the swap chain's latency signal is silent (see enter_latency_fallback); probed again later.
     bool m_frame_latency_unreliable{};
     bool m_nonwaitable_stall_reported{};
     bool m_latency_fallback_reported{};
-    static constexpr int k_latency_timeouts_for_fallback = 6; // consecutive 50 ms timeouts
+    static constexpr int k_latency_timeouts_for_fallback = 6;
     int m_latency_timeouts{};
     std::chrono::steady_clock::time_point m_latency_probe_at{};
-    // Frames presented and dropped in the current two-second window; a starved window is journaled.
     std::uint32_t m_window_presented{};
     std::uint32_t m_window_dropped{};
     std::chrono::steady_clock::time_point m_present_window_start{};
@@ -225,4 +218,4 @@ private:
 
     static constexpr const wchar_t* k_class_name{L"vesta.overlay"};
 };
-} // namespace ui
+}

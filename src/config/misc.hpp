@@ -37,7 +37,6 @@ struct general_profile
         float scale{1.0f};
         int version{1};
 
-        // Read only while migrating configs that stored absolute position_x/y.
         float legacy_position_x{40.0f};
         float legacy_position_y{40.0f};
     };
@@ -72,7 +71,7 @@ struct general_profile
     struct hitsound
     {
         bool enabled{true};
-        int style{4}; // 0 soft, 1 glass, 2 pluck, 3 crisp, 4 flesh
+        int style{4};
         float volume{0.55f};
         bool show_damage{true};
         foundation::rgba damage_color{255, 108, 112, 255};
@@ -105,8 +104,6 @@ struct general_profile
         float draw_distance{800.0f};
         float stand_distance{220.0f};
         float stand_radius{22.0f};
-        // Broad radius keeps the marker easy to acquire; automatic execution uses
-        // the tighter horizontal/vertical tolerances below.
         float release_radius{6.0f};
         float height_tolerance{8.0f};
 
@@ -124,8 +121,6 @@ struct general_profile
         bool auto_release{true};
         int aim_key{VK_XBUTTON2};
         int aim_smoothing{18};
-        // Angular error (degrees) at which the aim counts as converged and the
-        // marker switches from "aim here" to "throw now".
         float aim_threshold{0.35f};
         int lock_time_ms{45};
     } m_nade_helper{};
@@ -141,8 +136,6 @@ struct general_profile
         bool show_fps{true};
     } m_watermark{};
 
-    // Movable panel (like the watermark) listing the players currently
-    // spectating the local player, with their observer mode.
     struct spectator_list
     {
         bool enabled{false};
@@ -190,12 +183,8 @@ struct general_profile
         int activation_key{VK_XBUTTON1};
     } m_edge_jump{};
 
-    // Walk bot (its own Misc tab): walks the player along routes over the map's navigation mesh by pressing the
-    // movement keys and turning the view like a player, plus round and match automation around it.
     struct walk_bot
     {
-        // Where the routes come from. Jumps and ladders are always used; the game keys (use, reload, buy menu) are the
-        // game binds in Misc > General.
         enum mode_t : int
         {
             random_points = 0,
@@ -204,15 +193,13 @@ struct general_profile
         };
         bool enabled{false};
         int mode{random_points};
-        bool hunt{false}; // heads for a known enemy instead, back to the route source when there is none
-        bool look{true};  // turns the view along the way, yielding to aim, triggers, the menu and the player's mouse
-        bool breakables{true};       // breaks vents, boards and glass on the way with attack (doors are always opened)
-        int record_key{VK_F8};       // starts and stops recording a route
-        bool show_recordings{false}; // draws the recorded routes of this map and side
-        // Fighting: its own aim (a player's hand: a quick smooth turn onto the head, then exact tracking), the
-        // trigger bot as autofire (its settings from the Triggerbot tab), and turning towards hits from unseen enemies.
+        bool hunt{false};
+        bool look{true};
+        bool breakables{true};
+        int record_key{VK_F8};
+        bool show_recordings{false};
         bool aim{true};
-        float aim_speed{1.0f}; // the hand's speed: 1 is a quick player, 2 a very fast one
+        float aim_speed{1.0f};
         bool autofire{true};
         bool react_to_hits{true};
         bool show_path{true};
@@ -223,23 +210,22 @@ struct general_profile
         float mesh_distance{1400.0f};
 
         bool auto_buy{false};
-        // Buy presets: the default one and one per mode (used instead of the default when `custom`). Each item is a
-        // buy-menu code (the digits pressed in the menu), a side and a money condition; fixed buffers keep the
-        // settings trivially copyable (the overlay watches them byte by byte).
+        static constexpr int k_buy_weapon_count = 36;
         struct buy_item
         {
             bool enabled{};
             std::array<char, 4> code{};
-            int side{};       // 0 both, 1 T, 2 CT
-            int money_rule{}; // 0 any amount, 1 less than `money`, 2 at least `money`
+            int side{};
+            int money_rule{};
             int money{2000};
+            int weapon{};
         };
         static constexpr int k_buy_items = 10;
         struct buy_preset
         {
-            bool custom{};     // a mode preset is used only when set; otherwise the default applies
-            bool random_one{}; // buy one of the items that apply, at random, instead of all of them
-            int count{};       // items in use, the first `count` of `items`
+            bool custom{};
+            bool random_one{};
+            int count{};
             std::array<buy_item, k_buy_items> items{};
         };
         enum buy_mode : int
@@ -252,18 +238,18 @@ struct general_profile
             buy_deathmatch,
             buy_mode_count
         };
-        // Every preset starts empty: the user adds the items a mode needs ("Add Item").
         std::array<buy_preset, buy_mode_count> buy_presets{};
-        int buy_edit{}; // the preset the menu shows
+        int buy_edit{};
+        int buy_side_edit{};
         bool auto_reload{true};
 
         bool auto_rejoin{false};
-        int game_mode{0}; // match_logic::game_mode: deathmatch, casual, competitive, wingman, premier
-        int team{0};      // 0 T, 1 CT
+        int game_mode{0};
+        int team{0};
         bool auto_disconnect{false};
         int disconnect_score{450};
         int disconnect_minutes{4};
-        int disconnect_spread{20}; // percent of random extra time
+        int disconnect_spread{20};
     } m_walk_bot{};
 
     game_controls m_game_controls{};
@@ -277,7 +263,6 @@ struct general_profile
         float required_shoot_speed{34.0f};
     } m_auto_stop{};
 
-    // Interface language: 0 English, 1 Russian (render::localization::id).
     static constexpr int k_language_count = 2;
     int language{0};
     float menu_scale{1.0f};
@@ -296,15 +281,11 @@ struct general_profile
 
     bool auto_accept{true};
     bool obs_bypass{false};
-    // Lua runtime is local-only. The production binary exposes no network API;
-    // scripts may explicitly launch an external helper through the OS library.
     bool limit_fps{true};
     int fps_limit{240};
     bool use_gpu{true};
-    // ui::resource_priority levels: 0 game first, 1 balanced, 2 overlay first. The defaults are the long-standing
-    // behaviour: the same CPU class as the game, GPU work below it.
     int cpu_priority{1};
     int gpu_priority{0};
 };
 
-} // namespace config
+}

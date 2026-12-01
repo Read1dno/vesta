@@ -7,21 +7,18 @@ namespace game::compatibility
 {
 namespace
 {
-// Panel vtable slots of the float getters for width, height, x and y, and of the visibility getter.
 constexpr std::uintptr_t k_panel_width_getter = 0x320;
 constexpr std::uintptr_t k_panel_height_getter = 0x328;
 constexpr std::uintptr_t k_panel_x_getter = 0x398;
 constexpr std::uintptr_t k_panel_y_getter = 0x3a0;
 constexpr std::uintptr_t k_panel_visible_getter = 0xb8;
 constexpr std::size_t k_max_cached_panel_tables = 16;
-// HUD directory: CUtlVector of {.., name, element} records, 32 bytes each.
 constexpr std::uintptr_t k_hud_directory_vector = 0x258;
 constexpr std::size_t k_hud_entry_stride = 32;
 constexpr std::size_t k_hud_entry_name = 16;
 constexpr std::size_t k_hud_entry_object = 24;
 constexpr std::size_t k_max_hud_entries = 1024;
 
-// A value worked out from the game image once, the first time it is asked for after binding.
 template<typename value_t>
 class probe
 {
@@ -45,7 +42,6 @@ struct module_state
     probe<std::uintptr_t> spread_patterns{};
     probe<std::optional<radar_layout>> radar{};
     probe<std::uintptr_t> hud_directory{};
-    // Panel layouts by vtable; panels of one class share a layout.
     std::mutex panel_mutex{};
     std::unordered_map<std::uintptr_t, panel_layout> panels{};
 };
@@ -91,7 +87,6 @@ module_state& state() noexcept
                : 0;
 }
 
-// movzx eax, byte ptr [rcx+disp32]; shr al, 3; ...; ret
 [[nodiscard]] std::uint32_t read_visibility_getter(const std::uintptr_t table)
 {
     std::array<std::byte, 13> code{};
@@ -115,7 +110,7 @@ module_state& state() noexcept
                             result.visible <= 0x800;
     return consistent ? result : panel_layout{};
 }
-} // namespace
+}
 
 void bind(const memory_services& services) noexcept
 {
@@ -227,4 +222,4 @@ std::uintptr_t hud_element(const std::string_view wanted)
     return 0;
 }
 
-} // namespace game::compatibility
+}

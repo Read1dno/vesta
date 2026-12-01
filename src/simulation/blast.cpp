@@ -15,7 +15,7 @@ static float dist_to_aabb(const foundation::vec3& p, const foundation::vec3& min
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-} // namespace detail_bd
+}
 
 void blast_model::replace_with(blast_model& built)
 {
@@ -248,8 +248,6 @@ bool blast_model::sample_grid_surfaces(const std::int32_t site, const float mini
             if (i1 == invalid_index || i3 == invalid_index)
                 continue;
 
-            // The diagonal corner must agree with both adjacent edges. This keeps A,
-            // vents and B independent even where their baked points overlap in XY.
             auto i2 = invalid_index;
             auto best_error = std::numeric_limits<float>::max();
             const auto z1 = static_cast<float>(m_points[i1].z);
@@ -340,8 +338,6 @@ std::int32_t blast_model::calculate_sample_damage(const grid_sample& sample, con
 
 std::int32_t blast_model::calculate_sample_damage_worst_case(const grid_sample& sample)
 {
-    // facing == 0 selects amount 0.53, the maximum-damage endpoint of
-    // client.dll's orientation Bias. Standing is also worse than ducked.
     const foundation::vec3 opposite_wave{-sample.wave_forward.x, -sample.wave_forward.y, -sample.wave_forward.z};
     return calculate_sample_damage(sample, opposite_wave, false);
 }
@@ -352,7 +348,6 @@ int blast_model::calculate_damage(const damage_value& value, const site_info& si
     foundation::vec3 player_forward{};
     eye_angles.to_directions(&player_forward, nullptr, nullptr);
 
-    // The packed bytes are passed to QAngle as (pitch=byte3, yaw=byte2).
     const foundation::vec3 wave_angles{static_cast<float>(value.pitch) / 255.0f * 360.0f,
                                        static_cast<float>(value.yaw) / 255.0f * 360.0f, 0.0f};
     grid_sample sample{};
@@ -362,4 +357,4 @@ int blast_model::calculate_damage(const damage_value& value, const site_info& si
     return calculate_sample_damage(sample, player_forward, ducked);
 }
 
-} // namespace simulation
+}

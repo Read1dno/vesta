@@ -13,4 +13,4 @@ void nade_helper(control);
 void seed_trigger(control);
 void watchdog(control);
 
-} // namespace app::workers
+}

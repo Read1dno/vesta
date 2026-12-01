@@ -84,8 +84,6 @@ template<class Volumes>
                                           });
 }
 
-// Owned by one immutable geometry revision; no camera tolerance or time-based
-// reuse.
 class depth_projection_cache
 {
     static constexpr std::size_t block_size = 32;
@@ -140,4 +138,4 @@ public:
         }
     }
 };
-} // namespace render
+}

@@ -42,4 +42,4 @@ template<class PhysicalState>
     return virtual_key > 0 && virtual_key < 256 && physical_state(static_cast<std::uint16_t>(virtual_key));
 }
 
-} // namespace features::misc::input_lifecycle
+}

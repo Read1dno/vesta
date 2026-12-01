@@ -1,10 +1,8 @@
 #pragma once
 
-// Decisions of the walk bot that do not touch the game: which enemy to chase, which random point to walk to, whether
-// a reload can be finished unseen, how a key sequence is spelled, and how a recorded route is stored. Kept free of game
-// and Windows state so the tests can drive them directly.
 
 #include <foundation/math/vector.hpp>
+#include <features/misc/buy_loadout.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -21,15 +19,11 @@
 
 namespace features::misc::walk_logic
 {
-// ---------------------------------------------------------------------------------------------------------------------
-// Headway: whether the feet actually get anywhere. Speed alone misses counter-strafing on one spot, where the velocity
-// flips back and forth and stays high while the player goes nowhere.
 
 class headway
 {
 public:
     using clock = std::chrono::steady_clock;
-    // How long the feet have stayed within `radius` (on the ground plane) of one spot while keys were pressed.
     clock::duration update(const foundation::vec3& feet, const clock::time_point now, const bool pressing,
                            const float radius = 96.0f)
     {
@@ -51,17 +45,13 @@ private:
     bool m_valid{};
 };
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Hunt: which enemy to run at.
 
 struct hunt_candidate
 {
     std::uintptr_t id{};
-    float distance{}; // how far away (route length when known, else straight)
+    float distance{};
 };
 
-// Keeps the current target unless another one is clearly closer: closer than `switch_ratio` of the current target's
-// distance. Two enemies on opposite sides at similar distances therefore never make the bot swing back and forth.
 [[nodiscard]] inline std::uintptr_t choose_hunt_target(std::span<const hunt_candidate> candidates,
                                                        const std::uintptr_t current,
                                                        const float switch_ratio = 0.5f) noexcept
@@ -84,19 +74,15 @@ struct hunt_candidate
     return best->id;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Random points: where to walk next.
 
 struct destination_rules
 {
-    float min_distance{900.0f};  // straight-line distance to a candidate
-    float max_distance{2600.0f}; // beyond this a walk turns into a lap across the map
-    float recent_radius{700.0f}; // around a recently reached point
-    float behind_penalty{1.0f};  // weight against turning back (0..1 of the score range)
+    float min_distance{900.0f};
+    float max_distance{2600.0f};
+    float recent_radius{700.0f};
+    float behind_penalty{1.0f};
 };
 
-// Score of a candidate point; empty when the point is not acceptable at all. Higher is better. `heading` is the
-// player's recent walking direction (zero when unknown); `noise` is a random value in [0,1) that keeps choices varied.
 [[nodiscard]] inline std::optional<float> destination_score(const foundation::vec3& player,
                                                             const foundation::vec3& heading,
                                                             const foundation::vec3& candidate,
@@ -115,15 +101,12 @@ struct destination_rules
     const auto heading_length = std::hypot(heading.x, heading.y);
     if (heading_length > 0.1f)
     {
-        // 1 straight ahead, 0 sideways, -1 straight back: turning back costs the most.
         const auto ahead = (dx * heading.x + dy * heading.y) / (distance * heading_length);
         score += rules.behind_penalty * 0.5f * (ahead - 1.0f);
     }
     return score;
 }
 
-// A route this much longer than the straight line is a detour around half the map: rejected in favour of another
-// point.
 [[nodiscard]] inline bool route_is_direct(const float route_length, const float straight_distance) noexcept
 {
     if (!std::isfinite(route_length) || route_length <= 0.0f)
@@ -131,8 +114,136 @@ struct destination_rules
     return route_length <= std::max(straight_distance * 2.2f, straight_distance + 900.0f);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Auto reload: can the reload finish before anyone can shoot?
+
+
+
+[[nodiscard]] inline bool route_variant_fits(const float baseline, const float candidate) noexcept
+{
+    return std::isfinite(baseline) && std::isfinite(candidate) && baseline > 0.0f &&
+           candidate > 0.0f && candidate <= baseline * 1.10f;
+}
+
+[[nodiscard]] inline float turn_error(const float target, const float facing) noexcept
+{
+    return std::remainder(target - facing, 360.0f);
+}
+
+
+[[nodiscard]] inline bool turn_before_travel(const bool waiting, const float error) noexcept
+{
+    return !std::isfinite(error) || std::abs(error) > (waiting ? 42.0f : 72.0f);
+}
+
+
+
+struct navigation_goal
+{
+    foundation::vec2 angles{};
+    bool valid{};
+
+    foundation::vec2 update(const foundation::vec2 target, const float dt) noexcept
+    {
+        if (!valid)
+        {
+            angles = target;
+            valid = true;
+            return angles;
+        }
+        const float yaw_error = turn_error(target.y, angles.y);
+        const float yaw_tau = std::abs(yaw_error) >= 48.0f ? 0.045f : 0.14f;
+        angles.x += (target.x - angles.x) * (1.0f - std::exp(-dt / 0.20f));
+        angles.y = std::remainder(angles.y + yaw_error * (1.0f - std::exp(-dt / yaw_tau)), 360.0f);
+        return angles;
+    }
+};
+
+[[nodiscard]] inline float observed_axis_pending(const float pending, const float observed) noexcept
+{
+
+    if ((pending > 0.0f && observed > 0.0f) || (pending < 0.0f && observed < 0.0f))
+        return pending - std::copysign(std::min(std::abs(pending), std::abs(observed)), pending);
+    return pending;
+}
+
+struct navigation_axis
+{
+    float velocity{};
+
+    float step(const float error, const float dt, const float max_speed, const float acceleration,
+               const float deadband = 0.06f) noexcept
+    {
+        if (!std::isfinite(error) || !std::isfinite(dt) || dt <= 0.0f || std::abs(error) <= deadband ||
+            !std::isfinite(max_speed) || max_speed <= 0.0f || !std::isfinite(acceleration) || acceleration <= 0.0f)
+        {
+            velocity = 0.0f;
+            return 0.0f;
+        }
+
+
+        const auto room = std::abs(error);
+        const auto desired = std::copysign(std::min(max_speed, std::sqrt(2.0f * acceleration * room)), error);
+        const auto change = acceleration * dt;
+        velocity += std::clamp(desired - velocity, -change, change);
+        if (velocity * error <= 0.0f)
+            return 0.0f;
+        if (std::abs(velocity) * dt >= room)
+        {
+            velocity = 0.0f;
+            return error;
+        }
+        return velocity * dt;
+    }
+};
+
+
+
+struct corridor_view
+{
+    using clock = std::chrono::steady_clock;
+    foundation::vec2 angles{};
+    float next_progress{};
+    clock::time_point next_turn{};
+    bool valid{};
+
+    [[nodiscard]] bool needs_sample(const float progress, const float course, const bool turning,
+                                    const clock::time_point now) const noexcept
+    {
+        if (!valid)
+            return true;
+        if (now < next_turn)
+            return false;
+        return progress >= next_progress || std::abs(turn_error(course, angles.y)) > (turning ? 24.0f : 40.0f);
+    }
+
+    void sample(const float progress, const foundation::vec2 course, const foundation::vec2 facing,
+                const std::optional<float> opening_yaw, const bool turning, const clock::time_point now) noexcept
+    {
+        if (!valid)
+            angles = facing;
+        if (opening_yaw && !turning && std::abs(turn_error(*opening_yaw, course.y)) <= 28.0f)
+            angles.y = *opening_yaw;
+        else if (turning || std::abs(turn_error(course.y, angles.y)) > 28.0f)
+            angles.y = course.y;
+        if (std::abs(course.x - angles.x) > 5.0f)
+            angles.x = course.x;
+        valid = true;
+        next_progress = progress + 100.0f;
+        next_turn = now + std::chrono::milliseconds(110);
+    }
+};
+
+
+
+struct view_window
+{
+    bool moving{};
+    float correction(const float error, const float start, const float stop) noexcept
+    {
+        const auto magnitude = std::abs(error);
+        moving = magnitude > (moving ? stop : start);
+        return moving ? std::copysign(magnitude - stop, error) : 0.0f;
+    }
+};
 
 struct threat
 {
@@ -140,8 +251,6 @@ struct threat
     foundation::vec3 velocity{};
 };
 
-// Samples the reload time: the player follows `own_eye_at(t)` (the route), each enemy keeps its velocity. Unsafe as
-// soon as any enemy could see the player at any sample. `visible(a, b)` is a line-of-sight test.
 [[nodiscard]] inline bool
 reload_window_safe(const std::function<foundation::vec3(float)>& own_eye_at, std::span<const threat> threats,
                    const float reload_seconds,
@@ -163,16 +272,12 @@ reload_window_safe(const std::function<foundation::vec3(float)>& own_eye_at, std
     return true;
 }
 
-// Whether the magazine is low enough to want a reload: under half, and not already full.
 [[nodiscard]] inline bool wants_reload(const int clip, const int max_clip) noexcept
 {
     return max_clip > 1 && clip >= 0 && clip * 2 < max_clip;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Key sequences: "B 4 2 B" -> virtual keys.
 
-// Windows virtual-key code of one token: a letter or digit, F1..F24, or a named key. 0 for an unknown token.
 [[nodiscard]] inline std::uint16_t key_from_token(std::string_view token) noexcept
 {
     std::string upper;
@@ -213,8 +318,6 @@ reload_window_safe(const std::function<foundation::vec3(float)>& own_eye_at, std
     return 0;
 }
 
-// Splits on spaces and commas. Unknown tokens make the whole sequence invalid (empty), so a typo never presses a
-// different key than intended.
 [[nodiscard]] inline std::vector<std::uint16_t> parse_key_sequence(std::string_view text)
 {
     std::vector<std::uint16_t> keys;
@@ -236,33 +339,31 @@ reload_window_safe(const std::function<foundation::vec3(float)>& own_eye_at, std
     return keys;
 }
 
-// Buying. A preset lists items by their buy-menu code (the digits pressed in the menu: "42" is the second rifle,
-// "25" the fifth pistol-slot... whatever the game's wheel shows), each for one side or both and with a money
-// condition. Every item that applies is bought in one visit to the menu (armour and a gun), or one of them at random.
 
 struct buy_entry
 {
     bool enabled{};
-    std::string_view code{};
-    int side{};       // 0 both, 1 T, 2 CT
-    int money_rule{}; // 0 any amount, 1 less than `money`, 2 at least `money`
+    std::uint16_t definition{};
+    int side{};
+    int money_rule{};
     int money{};
 };
 
-// One or two digits 1-9: the category and the item in it.
-[[nodiscard]] inline bool buy_code_valid(const std::string_view code) noexcept
-{
-    if (code.empty() || code.size() > 2)
-        return false;
-    return std::ranges::all_of(code, [](const char c) { return c >= '1' && c <= '9'; });
-}
+enum class buy_economy { round_wallet, deathmatch };
 
-// team: 2 T, 3 CT.
-[[nodiscard]] inline bool buy_entry_applies(const buy_entry& entry, const int team, const int money) noexcept
+[[nodiscard]] constexpr bool buy_entry_applies(const buy_entry& entry, const int team, const int money,
+                                                const buy_economy economy = buy_economy::round_wallet) noexcept
 {
-    if (!entry.enabled || !buy_code_valid(entry.code))
+    if (!entry.enabled || !entry.definition || (team != 2 && team != 3) ||
+        entry.side < 0 || entry.side > 2 || entry.money_rule < 0 || entry.money_rule > 2)
         return false;
     if ((entry.side == 1 && team != 2) || (entry.side == 2 && team != 3))
+        return false;
+
+
+    if (economy == buy_economy::deathmatch)
+        return true;
+    if (money < 0)
         return false;
     if (entry.money_rule == 1 && money >= entry.money)
         return false;
@@ -271,15 +372,16 @@ struct buy_entry
     return true;
 }
 
-// The keys to press: the menu key, the codes of the items that apply (or one of them, picked by `pick` in [0, 1)),
-// the menu key again to close it. Empty when nothing applies.
 [[nodiscard]] inline std::vector<std::uint16_t> buy_keys(std::span<const buy_entry> entries, const int team,
                                                          const int money, const bool random_one, const float pick,
-                                                         const std::uint16_t menu_key)
+                                                         const std::uint16_t menu_key, std::span<const buy_logic::slot> loadout,
+                                                         std::vector<buy_entry>* selected = nullptr,
+                                                         const buy_economy economy = buy_economy::round_wallet)
 {
+    if (selected) selected->clear();
     std::vector<const buy_entry*> chosen;
     for (const auto& entry : entries)
-        if (buy_entry_applies(entry, team, money))
+        if (buy_entry_applies(entry, team, money, economy) && buy_logic::resolve(loadout, team, entry.definition))
             chosen.push_back(&entry);
     if (chosen.empty() || !menu_key)
         return {};
@@ -291,28 +393,122 @@ struct buy_entry
     }
     std::vector<std::uint16_t> keys{menu_key};
     for (const auto* entry : chosen)
-        for (const auto c : entry->code)
-            keys.push_back(static_cast<std::uint16_t>(c));
+        if (const auto key = buy_logic::resolve(loadout, team, entry->definition))
+        {
+            if (selected) selected->push_back(*entry);
+            keys.push_back(key->category);
+            keys.push_back(key->item);
+        }
     keys.push_back(menu_key);
     return keys;
 }
 
-// Deathmatch: the buy menu works while the respawn protection lasts and the player has not moved. Whatever the
-// random-weapons setting, a player who spawned with a main weapon already has one (the game hands the last bought gun
-// out again, or a random one); a pistol-only spawn (the first life after warmup, say) is when to buy.
+[[nodiscard]] constexpr bool buy_attempt_expired(std::chrono::steady_clock::time_point started,
+                                                std::chrono::steady_clock::time_point now) noexcept
+{
+    return started == std::chrono::steady_clock::time_point{} || now < started ||
+           now - started >= std::chrono::seconds(8);
+}
+
+enum class dm_reset_event { none, match_started, buy_window };
+struct dm_reset_watch
+{
+    std::optional<bool> warmup{};
+    std::optional<float> round_start{};
+    bool had_sample{}, window_open{};
+
+    constexpr dm_reset_event sample(std::optional<bool> current_warmup, std::optional<float> current_start,
+                                    bool can_buy, bool pistol_only, bool buyer_idle) noexcept
+    {
+        const bool ended = warmup == true && current_warmup == false;
+        const bool new_round = current_warmup == false && round_start && current_start &&
+                               *current_start > *round_start;
+        const bool new_window = had_sample && !window_open && can_buy && pistol_only && buyer_idle;
+        if (current_warmup) warmup = current_warmup;
+        if (current_start) round_start = current_start;
+        had_sample = true;
+        window_open = can_buy;
+        if (ended || new_round) return dm_reset_event::match_started;
+        return new_window ? dm_reset_event::buy_window : dm_reset_event::none;
+    }
+};
+
+enum class dm_buy_phase { settle, opening, targeting, verifying, closing, done };
+enum class dm_buy_action { release, hold, open, target, verify, close };
+struct dm_buy_observation
+{
+    std::chrono::milliseconds life_age{}, phase_age{};
+    bool configured{}, authorized{}, immune{}, moved{}, main_weapon{};
+    bool closed_and_captured{}, menu_open{}, clicked{}, acquired{};
+    bool after_match_reset{}, pistol_only{};
+};
+
+[[nodiscard]] constexpr dm_buy_action next_dm_buy(dm_buy_phase phase, const dm_buy_observation& seen) noexcept
+{
+    using enum dm_buy_action;
+    using namespace std::chrono_literals;
+    if (!seen.configured || phase == dm_buy_phase::done) return release;
+    if (!seen.authorized)
+        return phase == dm_buy_phase::settle && seen.life_age < 700ms && !seen.moved && !seen.main_weapon
+            ? hold : release;
+    if (seen.life_age >= 3000ms)
+        return seen.menu_open && phase != dm_buy_phase::settle && phase != dm_buy_phase::closing ? close : release;
+    switch (phase)
+    {
+        case dm_buy_phase::settle:
+
+
+            if (seen.after_match_reset && !seen.pistol_only)
+                return seen.life_age < 1400ms ? hold : release;
+            if (seen.main_weapon) return release;
+            if (seen.life_age < 120ms) return hold;
+            if (seen.moved) return release;
+            if (seen.immune && seen.closed_and_captured) return open;
+            return seen.life_age < (seen.after_match_reset ? 1400ms : 700ms) ? hold : release;
+        case dm_buy_phase::opening:
+            if (seen.moved || !seen.immune) return seen.menu_open ? close : release;
+            if (seen.menu_open) return target;
+            return seen.phase_age < 850ms ? hold : release;
+        case dm_buy_phase::targeting:
+            if (seen.clicked) return verify;
+            if (!seen.menu_open) return release;
+            if (seen.moved || !seen.immune || seen.phase_age >= 1050ms) return close;
+            return hold;
+        case dm_buy_phase::verifying:
+            if (seen.acquired || seen.phase_age >= 350ms)
+                return seen.menu_open ? close : release;
+            return hold;
+        case dm_buy_phase::closing:
+            return seen.menu_open && seen.phase_age < 450ms ? hold : release;
+        case dm_buy_phase::done:
+            return release;
+    }
+    return release;
+}
+
+[[nodiscard]] inline std::optional<buy_entry> dm_spawn_item(std::span<const buy_entry> entries, int team,
+                                                            bool random_one, float pick)
+{
+    std::vector<buy_entry> eligible;
+    for (const auto& entry : entries)
+        if (buy_entry_applies(entry, team, 0, buy_economy::deathmatch)) eligible.push_back(entry);
+    if (eligible.empty()) return std::nullopt;
+    const auto index = random_one
+        ? std::min(static_cast<std::size_t>(std::clamp(pick, 0.0f, 1.0f) * eligible.size()), eligible.size() - 1)
+        : std::size_t{};
+    return eligible[index];
+}
+
 [[nodiscard]] inline bool deathmatch_should_buy(const bool immune, const bool moved, const bool has_main_weapon)
 {
     return immune && !moved && !has_main_weapon;
 }
 
-// The weapon types that count as a main weapon (CSWeaponType: SMG, rifle, shotgun, sniper rifle, machine gun).
 [[nodiscard]] constexpr bool main_weapon_type(const std::uint32_t type) noexcept
 {
     return type >= 2 && type <= 6;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Recorded routes.
 
 struct recorded_point
 {
@@ -333,7 +529,6 @@ struct recording
     std::vector<recorded_point> points{};
 };
 
-// A point is kept when the player has moved this far from the last kept one, or when the jump/duck/use state changes.
 [[nodiscard]] inline bool should_record(const recorded_point& last, const recorded_point& next,
                                         const float spacing = 24.0f) noexcept
 {
@@ -341,7 +536,6 @@ struct recording
     return moved >= spacing || std::abs(next.position.z - last.position.z) >= 24.0f || next.flags != last.flags;
 }
 
-// Plain text: a header line, then one point per line ("x y z flags"). Readable and diff-friendly.
 [[nodiscard]] inline std::string serialize(const recording& value)
 {
     std::ostringstream out;
@@ -361,7 +555,7 @@ struct recording
     recording value{};
     std::size_t count{};
     if (!(in >> magic >> version >> value.map >> value.team >> count) || magic != "vesta-route" || version != 1 ||
-        count > 100000)
+        count > 100000 || (value.team != 2 && value.team != 3))
         return std::nullopt;
     value.points.reserve(count);
     for (std::size_t i = 0; i < count; ++i)
@@ -378,4 +572,4 @@ struct recording
         return std::nullopt;
     return value;
 }
-} // namespace features::misc::walk_logic
+}

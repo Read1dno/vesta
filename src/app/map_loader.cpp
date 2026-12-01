@@ -15,7 +15,6 @@ map_loader::map_loader(readiness::channel& geometry)
     : m_geometry(geometry)
     , m_worker([this](std::stop_token stop) { run(stop); })
 {
-    // Serials restart with every loader; drop the previous session's state.
     m_geometry.reset();
 }
 
@@ -23,7 +22,6 @@ map_loader::~map_loader()
 {
     m_worker.request_stop();
     m_queue.cancel();
-    // Join before publishing shutdown so a finishing worker cannot overwrite it.
     if (m_worker.joinable())
         m_worker.join();
     m_geometry.stop();
@@ -31,7 +29,6 @@ map_loader::~map_loader()
 
 void map_loader::request(std::string map)
 {
-    // Map names are deliberately not journaled; only fixed states and events cross the boundary.
     const auto empty = map.empty();
     m_queue.request(std::move(map),
                     [this, empty](std::uint64_t serial)
@@ -70,7 +67,6 @@ void map_loader::run(std::stop_token stop)
                 from_file = built.build_from_map_file(job->key, job->stop);
                 if (!from_file && !job->stop.stop_requested())
                 {
-                    // The exact files were unusable; say why, then try the live copy, which is incomplete by nature.
                     diagnostics::emit(diagnostics::event::map_geometry_file_failed, diagnostics::severity::warning,
                                       diagnostics::code_domain::mode,
                                       static_cast<std::uint32_t>(built.last_file_failure()));
@@ -88,18 +84,15 @@ void map_loader::run(std::stop_token stop)
                 }
                 else if (simulation::collision().valid())
                 {
-                    // Geometry exists but did not come from the map files: wall checks may be wrong, so the player is told.
                     m_geometry.publish(job->serial, readiness::state::ready, readiness::reason::geometry_partial);
                     diagnostics::emit(diagnostics::event::map_geometry_live_fallback, diagnostics::severity::warning);
                 }
                 else
                 {
-                    // No usable geometry for this map: dependent features stay off and say why.
                     m_geometry.publish(job->serial, readiness::state::waiting_dependency,
                                        readiness::reason::geometry_missing);
                     diagnostics::emit(diagnostics::event::map_geometry_unavailable, diagnostics::severity::warning);
                 }
-                // The navigation mesh measures ceilings against the geometry committed above.
                 auto nav = simulation::load_nav_mesh(job->key, job->stop);
                 if (!m_queue.commit(job->stop, [&] { simulation::nav_mesh().replace(std::move(nav)); }))
                 {
@@ -130,7 +123,6 @@ void map_loader::run(std::stop_token stop)
         }
         catch (const std::exception&)
         {
-            // Unwind the private build before publishing; never terminate unrelated workers.
             m_geometry.publish(job->serial, readiness::state::error, readiness::reason::geometry_failed);
             diagnostics::emit(diagnostics::event::map_geometry_failed, diagnostics::severity::error);
         }
@@ -144,4 +136,4 @@ void map_loader::run(std::stop_token stop)
         ::SetThreadPriority(::GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
 }
 
-} // namespace app
+}

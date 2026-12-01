@@ -73,4 +73,4 @@ inline std::uint32_t float_getter(std::span<const std::byte> code)
     const auto offset = field<std::uint32_t>(code, 4);
     return offset >= 0x100 && offset <= 0x800 ? offset : 0;
 }
-} // namespace game::compatibility::detail
+}

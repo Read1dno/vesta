@@ -16,7 +16,6 @@ namespace
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
 constexpr const char* build_configuration = VESTA_JOURNAL_CONFIGURATION;
 
-// Only the sleeping writer resolves paths, formats lines, rotates or touches disk.
 class file_sink final
 {
 public:
@@ -174,8 +173,6 @@ private:
         for (std::size_t i = m_backups.size(); i > 0; --i)
         {
             const auto& source = i == 1 ? m_path : m_backups[i - 2];
-            // Retry this move only: earlier generations may already have moved.
-            // Delays are writer-only; persistent failure aborts the whole batch.
             for (unsigned attempt = 0;; ++attempt)
             {
                 if (::MoveFileExW(source.c_str(), m_backups[i - 1].c_str(), MOVEFILE_REPLACE_EXISTING))
@@ -207,7 +204,7 @@ private:
     std::uint64_t m_size{}, m_session{};
     bool m_ready{}, m_locked{}, m_rotation_failed{};
 };
-} // namespace
+}
 
 void journal::lock_owner() noexcept
 {
@@ -434,9 +431,7 @@ void journal::writer(journal_options options) noexcept
     }
     catch (...)
     {
-        // A diagnostic failure must not terminate the product or a producer.
         m_storage_error = ERROR_UNHANDLED_EXCEPTION;
-        // Keep draining impossible after writer failure; producers stop accepting.
         lock_owner();
         m_accepting.store(false, std::memory_order_release);
         m_storage_lost.fetch_add(m_count, std::memory_order_relaxed);
@@ -454,4 +449,4 @@ void emit(event id, severity level, code_domain domain, std::uint32_t code, subj
 {
     (void)process_journal().submit(id, level, domain, code, owner);
 }
-} // namespace diagnostics
+}

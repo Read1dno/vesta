@@ -17,7 +17,6 @@ class scalar_transition
 {
 public:
     void start(float from, float to, float duration, curve shape = curve::decelerate) noexcept;
-    // Advances by the time since the previous update, in seconds.
     void update(float elapsed_seconds) noexcept;
     void reset() noexcept;
 
@@ -40,7 +39,6 @@ class damped_value
 {
 public:
     void set_target(float target) noexcept { m_target = target; }
-    // Advances by the time since the previous update, in seconds.
     void update(float elapsed_seconds) noexcept;
     void snap(float value) noexcept;
 
@@ -55,4 +53,4 @@ private:
     float m_damping{20.0f};
 };
 
-} // namespace foundation
+}

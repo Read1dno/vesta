@@ -27,7 +27,6 @@ public:
     void sampled(clock::time_point finished) noexcept
     {
         m_next += m_period;
-        // A slow read never starts a burst of catch-up reads.
         if (m_next <= finished)
             m_next = finished + m_period;
     }
@@ -43,4 +42,4 @@ private:
     clock::duration m_period{};
     clock::time_point m_next{};
 };
-} // namespace game::detail
+}

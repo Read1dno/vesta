@@ -17,9 +17,6 @@ enum class level : std::uint8_t
     error
 };
 
-// A system message for the player. `text` is an English sentence that the HUD translates when it draws it;
-// `key` and `serial` identify the situation: closing a notice hides that situation only, so a new map (new serial)
-// or a different problem shows again.
 struct notice
 {
     std::string key;
@@ -35,13 +32,11 @@ struct inputs
     diagnostics::readiness::status scripting{};
     bool previous_session_crashed{};
     bool input_hook_failed{};
-    // How long the geometry has been loading; a short load is normal and shows nothing.
     double geometry_loading_seconds{};
 };
 
 inline constexpr double loading_notice_delay_seconds = 3.0;
 
-// The notices that currently apply, most severe first. Pure function of the application's readiness state.
 [[nodiscard]] inline std::vector<notice> collect(const inputs& current)
 {
     using diagnostics::readiness::state;
@@ -96,7 +91,6 @@ inline constexpr double loading_notice_delay_seconds = 3.0;
     return result;
 }
 
-// Remembers which situations the player closed during this session.
 class dismissals
 {
 public:
@@ -112,7 +106,6 @@ public:
         if (!closed(item))
             m_closed.push_back({item.key, item.serial});
     }
-    // Drops the notices the player has closed.
     [[nodiscard]] std::vector<notice> visible(std::vector<notice> all) const
     {
         all.erase(std::remove_if(all.begin(), all.end(), [this](const notice& n) { return closed(n); }), all.end());
@@ -127,4 +120,4 @@ private:
     };
     std::vector<closed_entry> m_closed;
 };
-} // namespace ui::notices
+}

@@ -22,7 +22,6 @@ template<class First, class Second, std::size_t Offset, class Read>
     }
     else
     {
-        // Preserve scalar-read behaviour at unreadable gaps/page boundaries.
         if (!read(address, &result.first, sizeof(First)))
             result.first = {};
         if (!read(address + Offset, &result.second, sizeof(Second)))
@@ -30,4 +29,4 @@ template<class First, class Second, std::size_t Offset, class Read>
     }
     return result;
 }
-} // namespace foundation
+}

@@ -6,8 +6,6 @@
 
 namespace diagnostics::readiness
 {
-// One publisher per subsystem instance. UI and journal read the same snapshot,
-// so a reason shown to the user is the reason written to the diagnostics log.
 enum class state : std::uint8_t
 {
     not_started,
@@ -35,7 +33,6 @@ struct status
 {
     state value{state::not_started};
     reason cause{reason::none};
-    // Serial of the request that produced this state; 0 before any request.
     std::uint64_t serial{};
 };
 
@@ -87,11 +84,9 @@ struct status
     return "unknown";
 }
 
-// Transitions are rare (map change, load completion), so a mutex is acceptable.
 class channel
 {
 public:
-    // A result from an older serial never overwrites a newer state.
     bool publish(std::uint64_t serial, state value, reason cause = reason::none)
     {
         std::lock_guard lock(m_mutex);
@@ -101,14 +96,12 @@ public:
         return true;
     }
 
-    // A new publisher (e.g. a restarted session) starts its own serial sequence.
     void reset()
     {
         std::lock_guard lock(m_mutex);
         m_current = {};
     }
 
-    // Shutdown ends every serial and must not be lost to a stale-result check.
     void stop()
     {
         std::lock_guard lock(m_mutex);
@@ -126,4 +119,4 @@ private:
     mutable std::mutex m_mutex;
     status m_current{};
 };
-} // namespace diagnostics::readiness
+}

@@ -5,7 +5,6 @@ namespace game
 {
 namespace
 {
-// Stand-ins used until the application binds the real ones.
 struct unbound
 {
     platform::windows::process_session process;
@@ -23,7 +22,7 @@ unbound& fallback() noexcept
 
 std::atomic<const memory_services*> g_services{};
 std::atomic<const address_catalog*> g_addresses{};
-} // namespace
+}
 
 void bind_services(const memory_services& services, const address_catalog& addresses) noexcept
 {
@@ -42,4 +41,4 @@ const address_catalog& bound_addresses() noexcept
     const auto* bound = g_addresses.load(std::memory_order_acquire);
     return bound ? *bound : fallback().addresses;
 }
-} // namespace game
+}

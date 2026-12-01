@@ -10,7 +10,7 @@ namespace
 {
 data_storage::locations active;
 bool ready{};
-} // namespace
+}
 data_storage::migration_result initialize()
 {
     if (ready)
@@ -38,18 +38,22 @@ const data_storage::locations& paths() noexcept
     return active;
 }
 
-} // namespace platform::windows::runtime_storage
+}
 
 namespace platform::windows
 {
-std::error_code write_file_atomically(const std::filesystem::path& target, const std::string_view contents) noexcept
+std::error_code write_file_atomically(const std::filesystem::path& target, const std::string_view contents,
+                                      const parent_directory parent) noexcept
 {
     try
     {
         std::error_code error{};
-        std::filesystem::create_directories(target.parent_path(), error);
-        if (error)
-            return error;
+        if (parent == parent_directory::create_if_missing)
+        {
+            std::filesystem::create_directories(target.parent_path(), error);
+            if (error)
+                return error;
+        }
 
         auto pending = target;
         pending += L".tmp";
@@ -85,4 +89,4 @@ std::error_code write_file_atomically(const std::filesystem::path& target, const
         return std::make_error_code(std::errc::io_error);
     }
 }
-} // namespace platform::windows
+}

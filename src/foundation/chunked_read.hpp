@@ -29,4 +29,4 @@ template<class T, class Read, class Consume>
     return !stop.stop_requested();
 }
 
-} // namespace foundation
+}

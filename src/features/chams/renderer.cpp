@@ -22,8 +22,6 @@ namespace features::chams
 namespace
 {
 
-// skinned_vertex must map directly onto the D3D11 input layout below --
-// no CPU-side repack between extract_mesh's output and the GPU buffer.
 static_assert(sizeof(skinned_vertex) == 56);
 static_assert(offsetof(skinned_vertex, position) == 0);
 static_assert(offsetof(skinned_vertex, normal) == 12);
@@ -36,7 +34,7 @@ struct cb_view_projection
 {
     float matrix[4][4];
     float eye[3];
-    float time; // seconds, for the animated materials
+    float time;
 };
 
 struct cb_bones
@@ -66,7 +64,7 @@ struct cb_material
     int split_by_world_depth{};
     int visible_enabled{1};
     int invisible_enabled{};
-    int layer{}; // 0 = both, 1 = visible only, 2 = invisible only
+    int layer{};
     int antialias_split{};
     float shell_expand{};
     float effect_progress{};
@@ -87,14 +85,14 @@ struct cb_world_effect
 {
     float surface_color[4]{};
     float line_color[4]{};
-    float eye_and_distance[4]{}; // eye, then the render distance (0: none)
+    float eye_and_distance[4]{};
     float smoke_spheres[8][4]{};
     std::uint32_t smoke_count{};
     std::uint32_t clip_to_smoke{};
-    std::uint32_t style{};    // config::visual_profile::world_style
-    std::uint32_t shadows{};  // the shadow map is bound
-    float sun_direction[4]{}; // towards the sun; w the shadow map texel size in uv
-    float line_params[4]{};   // line width in pixels, overall opacity
+    std::uint32_t style{};
+    std::uint32_t shadows{};
+    float sun_direction[4]{};
+    float line_params[4]{};
     float light_view_projection[4][4]{};
 };
 static_assert(sizeof(cb_world_effect) == 288);
@@ -400,12 +398,6 @@ constexpr const char* k_shader_source = R"(
 
 		)";
 
-// No Flash / No Smoke world view. The depth pre-pass uses VS_World alone; the colour pass adds GS_World (each corner
-// gets its barycentric coordinate) and PS_World: flat-shaded lit surfaces (normal from the screen derivatives, a sun with
-// a shadow map of the static map, sky/ground ambient, a little light from the eye) and anti-aliased triangle edges drawn
-// in the same shader, so edges and surfaces share one depth and never flicker against each other. With a smoke clip a
-// surface shows only where the view to it passes through a smoke sphere (inside a smoke: everything), fading softly at
-// the smoke's silhouette.
 constexpr const char* k_world_shader_source = R"(
 			cbuffer CBViewProjection : register(b0)
 			{
@@ -730,7 +722,6 @@ constexpr const char* k_bloom_shader_source = R"(
 			}
 		)";
 
-// A bone's world transform as a matrix: rotation, uniform scale (1 except a big head) and position.
 [[nodiscard]] bone_matrix compose_world_bone(const foundation::vec3& pos, const foundation::rotation& rot,
                                              const float scale = 1.0f)
 {
@@ -771,7 +762,7 @@ void write_matrix4(float dst[4][4], const bone_matrix& src)
     dst[3][3] = 1.0f;
 }
 
-} // namespace
+}
 
 struct renderer::frame_cache
 {
@@ -802,7 +793,6 @@ struct renderer::frame_cache
         std::string model_path{};
     };
 
-    // Player chams: the pose frame and roster the draw list was built for, and what was counted then.
     std::vector<drawable> drawables{};
     std::vector<std::vector<bone_matrix>> skin_scratch{};
     std::shared_ptr<const game::player_pose_frame> current_frame{};
@@ -815,7 +805,6 @@ struct renderer::frame_cache
     std::vector<screen_volume> occlusion_volumes{};
     std::vector<screen_volume> resolve_volumes{};
 
-    // World effects.
     std::vector<smoke_sphere> smoke_spheres{};
     std::vector<draw_range> static_chunks{};
     std::vector<draw_range> dynamic_chunks{};
@@ -1319,7 +1308,6 @@ bool renderer::create_pipeline_states()
     if (FAILED(m_device->CreateRasterizerState(&rs, &m_rs_world_scissor)))
         return false;
 
-    // The sun's shadow map of the map: biased away from the light so lit surfaces do not shadow themselves.
     D3D11_RASTERIZER_DESC shadow_rs{};
     shadow_rs.FillMode = D3D11_FILL_SOLID;
     shadow_rs.CullMode = D3D11_CULL_NONE;
@@ -1508,8 +1496,6 @@ bool renderer::ensure_msaa_targets(const UINT width, const UINT height)
 
     release_msaa_targets();
 
-    // Four samples remain inexpensive at the common game resolutions. At 4K,
-    // two samples avoid doubling the already sizeable transient color/depth pair.
     const auto pixels = static_cast<std::uint64_t>(width) * height;
     const std::array candidates = pixels <= 2560ull * 1440ull ? std::array<UINT, 2>{4, 2} : std::array<UINT, 2>{2, 4};
     UINT samples{};
@@ -1526,8 +1512,6 @@ bool renderer::ensure_msaa_targets(const UINT width, const UINT height)
         }
     }
 
-    // Cache unsupported dimensions too, so the capability probe is not repeated
-    // on every frame. A one-sample value means that the normal path is used.
     m_msaa_width = width;
     m_msaa_height = height;
     m_msaa_samples = samples ? samples : 1;
@@ -1611,8 +1595,6 @@ void renderer::resolve_msaa(ID3D11RenderTargetView* backbuffer_rtv, const std::v
         .top = static_cast<LONG>(std::floor((0.5f - std::clamp(union_max_y, -1.0f, 1.0f) * 0.5f) * height)),
         .right = static_cast<LONG>(std::ceil((std::clamp(union_max_x, -1.0f, 1.0f) * 0.5f + 0.5f) * width)),
         .bottom = static_cast<LONG>(std::ceil((0.5f - std::clamp(union_min_y, -1.0f, 1.0f) * 0.5f) * height))};
-    // Cover all partially occupied edge samples, including the interpolation
-    // margin that was added while projecting each player's animated bounds.
     scissor.left = std::clamp<LONG>(scissor.left - 2, 0, width);
     scissor.top = std::clamp<LONG>(scissor.top - 2, 0, height);
     scissor.right = std::clamp<LONG>(scissor.right + 2, 0, width);
@@ -2027,8 +2009,6 @@ void renderer::add_2d_bloom_segment(const float x0, const float y0, const float 
     push(inner[0], 1.0f);
     push(inner[2], 1.0f);
     push(inner[3], 1.0f);
-    // The source contains only the real element. Radius is produced exclusively
-    // by the Gaussian pass, not by stacked/feathered copies of its geometry.
     m_bloom_2d_radius = std::max(m_bloom_2d_radius, radius);
 }
 
@@ -2215,14 +2195,10 @@ void renderer::update_view_projection(const foundation::matrix4& matrix, const f
             data->matrix[r][c] = matrix[r][c];
     }
 
-    // The light lives at the eye, so the view origin doubles as the light
-    // position and every enemy stays lit from the front wherever they stand.
     data->eye[0] = eye.x;
     data->eye[1] = eye.y;
     data->eye[2] = eye.z;
 
-    // Wrapped to an hour: a raw epoch count loses sub-second resolution in a
-    // float, which would make the animated materials stutter then freeze.
     data->time = static_cast<float>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                         std::chrono::steady_clock::now().time_since_epoch())
                                         .count() %
@@ -2360,8 +2336,6 @@ void renderer::draw_external(const std::string& model_path, const skinned_mesh& 
         m_context->Unmap(m_cb_view_projection, 0);
     }
 
-    // The caller supplies the pose, so chams lands on the same skeleton the
-    // model was drawn with instead of snapping back to the bind pose.
     update_bones(skin_matrices);
     update_material(material);
 
@@ -2391,10 +2365,9 @@ void renderer::draw_external(const std::string& model_path, const skinned_mesh& 
 
 namespace
 {
-// The sun of the No Flash / No Smoke view: high (about 58 degrees) and from one side, so walls and floors read apart.
 constexpr foundation::vec3 k_world_sun{0.434f, 0.304f, 0.848f};
 constexpr UINT k_shadow_map_size = 4096;
-} // namespace
+}
 
 void renderer::release_world_shadow_map()
 {
@@ -2419,7 +2392,6 @@ bool renderer::ensure_world_shadow_map()
 
     if (!m_shadow_texture)
     {
-        // 16-bit depth: 32 MB for a 4096 map, enough precision over a map's height.
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = desc.Height = k_shadow_map_size;
         desc.MipLevels = desc.ArraySize = 1;
@@ -2443,7 +2415,6 @@ bool renderer::ensure_world_shadow_map()
         }
     }
 
-    // An orthographic box around the whole static map, seen along the sun.
     foundation::vec3 mins{1e30f, 1e30f, 1e30f};
     foundation::vec3 maxs{-1e30f, -1e30f, -1e30f};
     for (const auto& chunk : m_static_world.chunks)
@@ -2543,7 +2514,6 @@ void renderer::render_world_effects(ID3D11RenderTargetView* backbuffer_rtv, cons
             {
                 if (projectile.subtype != game::projectile_kind::smoke_grenade || !projectile.smoke_active)
                     continue;
-                // The same smoke zone the aim and visibility checks use.
                 const auto zone = game::smoke_zone_of(projectile);
                 if (!std::isfinite(zone.center.x) || !std::isfinite(zone.center.y) || !std::isfinite(zone.center.z))
                     continue;
@@ -2572,7 +2542,6 @@ void renderer::render_world_effects(ID3D11RenderTargetView* backbuffer_rtv, cons
     if (!ensure_world_geometry())
         return;
 
-    // Flashed: the map around the eye. Otherwise: the surfaces the smokes hide (the view to them passes through one).
     const bool clip_to_smoke = !draw_flash_world;
     const auto style = std::clamp(clip_to_smoke ? smoke_cfg.style : flash_cfg.style, 0,
                                   static_cast<int>(config::visual_profile::world_style_count) - 1);
@@ -2583,7 +2552,6 @@ void renderer::render_world_effects(ID3D11RenderTargetView* backbuffer_rtv, cons
     const auto view_projection = game::camera().matrix();
     const auto max_distance_sqr = max_distance * max_distance;
 
-    // Inside a smoke every view crosses it, so the whole screen is affected; otherwise only the smokes' screen area.
     bool eye_in_smoke{};
     for (const auto& sphere : smoke_spheres)
         eye_in_smoke |=
@@ -2600,7 +2568,7 @@ void renderer::render_world_effects(ID3D11RenderTargetView* backbuffer_rtv, cons
         bool crosses_near{};
         for (const auto& sphere : smoke_spheres)
         {
-            const auto reach = sphere.radius * 1.1f; // the soft rim of the shader
+            const auto reach = sphere.radius * 1.1f;
             const auto rise = game::k_smoke_zone_height * 1.1f;
             for (int corner = 0; corner < 8; ++corner)
             {
@@ -2628,7 +2596,7 @@ void renderer::render_world_effects(ID3D11RenderTargetView* backbuffer_rtv, cons
             }
         }
         if (!valid)
-            return; // every smoke is behind the eye
+            return;
         if (crosses_near)
             smoke_scissor = false;
         else
@@ -2655,7 +2623,6 @@ void renderer::render_world_effects(ID3D11RenderTargetView* backbuffer_rtv, cons
         }
         return result;
     };
-    // In the frustum, and (with a smoke scissor) on screen inside it: a chunk far behind a smoke still counts.
     const auto visible_on_screen = [&](const world_bounds& bounds)
     {
         bool left{true}, right{true}, bottom{true}, top{true};
@@ -2742,7 +2709,6 @@ void renderer::render_world_effects(ID3D11RenderTargetView* backbuffer_rtv, cons
             m_context->DrawIndexed(chunk.index_count, chunk.first_index, 0);
     };
 
-    // Anti-aliased through the multisampled targets when the device has them, resolved onto the overlay at the end.
     const bool use_msaa = ensure_msaa_targets(target_width, target_height);
     if (!use_msaa && !ensure_depth_buffer(target_width, target_height))
         return;
@@ -2770,7 +2736,6 @@ void renderer::render_world_effects(ID3D11RenderTargetView* backbuffer_rtv, cons
     m_context->RSSetState(m_rs_world_scissor);
     m_context->RSSetScissorRects(1, &effect_scissor);
 
-    // Depth of the nearest surface first, then the colour pass shades only that surface (no layers blended twice).
     m_context->PSSetShader(nullptr, nullptr, 0);
     m_context->OMSetRenderTargets(0, nullptr, depth_target);
     m_context->OMSetDepthStencilState(m_world_depth_state, 0);
@@ -3254,8 +3219,6 @@ void renderer::render_frame(ID3D11RenderTargetView* backbuffer_rtv, const UINT t
     const bool world_ready = simulation::collision().valid() && ensure_world_geometry();
     if (!ensure_world_depth_buffer(target_width, target_height))
         return;
-    // Without a BVH, clear depth to the far plane and draw only the visible
-    // material. Occluded colouring resumes when map geometry is published.
     m_context->ClearDepthStencilView(m_world_dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
 
     auto& occlusion_volumes = cache.occlusion_volumes;
@@ -3316,7 +3279,6 @@ void renderer::render_frame(ID3D11RenderTargetView* backbuffer_rtv, const UINT t
     }
     if (world_ready && !occlusion_volumes.empty())
         draw_world_depth(m_world_dsv, occlusion_volumes, view_projection);
-    // Resolve bounds include transient geometry, not just currently living players.
     auto& resolve_volumes = cache.resolve_volumes;
     resolve_volumes.assign(occlusion_volumes.begin(), occlusion_volumes.end());
     const auto include_effect = [&](const world_bounds& bounds)
@@ -3603,8 +3565,6 @@ void renderer::render_frame(ID3D11RenderTargetView* backbuffer_rtv, const UINT t
     m_context->PSSetShaderResources(0, 2, null_srvs);
     if (use_msaa)
     {
-        // A multisampled texture cannot be an RTV and SRV simultaneously. Detach
-        // it before the bounded player-and-effect resolve samples it.
         m_context->OMSetRenderTargets(0, nullptr, nullptr);
         resolve_msaa(backbuffer_rtv, resolve_volumes);
     }
@@ -3649,4 +3609,4 @@ void renderer::render_frame(ID3D11RenderTargetView* backbuffer_rtv, const UINT t
     m_diag.players_drawn = static_cast<int>(drawables.size());
 }
 
-} // namespace features::chams
+}

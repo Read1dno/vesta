@@ -20,7 +20,6 @@
 namespace render::draw
 {
 
-// Forward declarations
 struct font;
 struct font_atlas;
 
@@ -45,12 +44,9 @@ enum class font_raster_profile : std::uint8_t
     return profile == font_raster_profile::esp_text || profile == font_raster_profile::esp_icon;
 }
 
-// font wrapper around ImFont
 struct font
 {
     ImFont* im_font{nullptr};
-    // Optional source without the embedded ESP outline. It is only used for a
-    // deliberately unoutlined draw (for example the clipped ammo colour mask).
     ImFont* plain_im_font{nullptr};
     float font_size{12.0f};
     font_raster_profile raster_profile{font_raster_profile::smooth};
@@ -62,14 +58,12 @@ struct font
     float m_line_height{0.0f};
 };
 
-// Font atlas (stub for compatibility)
 struct font_atlas
 {
     int m_width{0};
     int m_height{0};
 };
 
-// Global font stack
 inline std::vector<font*> g_font_stack{};
 inline font* g_default_font{nullptr};
 inline std::vector<std::unique_ptr<font>> g_owned_fonts{};
@@ -99,15 +93,13 @@ inline void shutdown_fonts() noexcept
     g_owned_fonts.clear();
 }
 
-// Push/pop font
 inline void push_font(font* f)
 {
     if (!f || !f->im_font)
     {
-        // Fall back to default font if the requested font is invalid or null
         f = g_default_font;
         if (!f)
-            return; // No default font available
+            return;
     }
     g_font_stack.push_back(f);
 }
@@ -125,7 +117,6 @@ inline font* get_current_font()
     return g_default_font;
 }
 
-// Measure text
 inline std::pair<float, float> measure_text(std::string_view text, const font* fnt = nullptr)
 {
     const auto* f = fnt ? fnt : get_current_font();
@@ -136,14 +127,12 @@ inline std::pair<float, float> measure_text(std::string_view text, const font* f
     return {sz.x, sz.y};
 }
 
-// Get display size
 inline std::pair<int, int> get_display_size()
 {
     const auto& io = ImGui::GetIO();
     return {static_cast<int>(io.DisplaySize.x), static_cast<int>(io.DisplaySize.y)};
 }
 
-// draw_list - wraps ImDrawList
 class draw_list
 {
 public:
@@ -156,7 +145,6 @@ public:
     {
     }
 
-    // Convert rgba to ImU32
     static ImU32 to_im_color(const rgba& c) { return IM_COL32(c.r, c.g, c.b, c.a); }
 
     [[nodiscard]] rgba scaled(rgba color) const
@@ -176,7 +164,6 @@ public:
     {
         if (!m_im_draw_list)
             return;
-        // Draw as outline using AddRect with rounding
         const float half = thickness * 0.5f;
         m_im_draw_list->AddRect(ImVec2(x - half, y - half), ImVec2(x + w + half, y + h + half),
                                 to_im_color(scaled(color)), 0.0f, ImDrawFlags_None, thickness);
@@ -227,7 +214,6 @@ public:
                                             to_im_color(scaled(color)));
     }
 
-    // Cleaned first (render/stroke.hpp): world lines projected at some view angles otherwise wobble or spike.
     void add_polyline(std::span<const float> points, rgba color, bool closed = false, float thickness = 1.0f)
     {
         if (!m_im_draw_list || points.size() < 4)
@@ -275,8 +261,6 @@ public:
 
         if (esp_profile)
         {
-            // ESP fonts: every draw goes through the ESP text block (render/text/esp_text) so the order of outlined
-            // text, shadows and the clipped ammo colour mask is kept; only `outlined` uses the outline shader.
             const ImU32 packed = to_im_color(scaled(color));
             if (style == text_style::shadowed)
             {
@@ -314,13 +298,10 @@ public:
     }
 };
 
-// Font management
 inline font* add_font_from_memory(const void* font_data, int font_size, float size_pixels,
                                   font_raster_profile raster_profile = font_raster_profile::smooth,
                                   const ImWchar* glyph_ranges = nullptr)
 {
-    // Validate the common TrueType and OpenType signatures before handing the
-    // embedded byte array to FreeType.
     if (!font_data || font_size < 4 || !std::isfinite(size_pixels) || size_pixels <= 0.0f)
         return nullptr;
     const auto* bytes = static_cast<const unsigned char*>(font_data);
@@ -329,7 +310,6 @@ inline font* add_font_from_memory(const void* font_data, int font_size, float si
     const auto open_type = font_size >= 4 && bytes[0] == 'O' && bytes[1] == 'T' && bytes[2] == 'T' && bytes[3] == 'O';
     if (!true_type && !open_type)
     {
-        // Not a valid TTF font - silently skip
         return nullptr;
     }
 
@@ -343,7 +323,7 @@ inline font* add_font_from_memory(const void* font_data, int font_size, float si
     cfg.PixelSnapH = is_esp_profile(raster_profile);
     cfg.PixelSnapV = is_esp_profile(raster_profile);
     cfg.FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
-    cfg.FontDataOwnedByAtlas = false; // Data stays valid for lifetime of program
+    cfg.FontDataOwnedByAtlas = false;
 
     ImFont* im_font =
         fonts->AddFontFromMemoryTTF(const_cast<void*>(font_data), font_size, size_pixels, &cfg, glyph_ranges);
@@ -397,9 +377,8 @@ inline font* get_default_font()
     return g_default_font;
 }
 
-// Seconds since the previous ImGui frame.
 inline float get_delta_time()
 {
     return ImGui::GetIO().DeltaTime;
 }
-} // namespace render::draw
+}

@@ -10,8 +10,6 @@ aimbot_t::trigger_result aimbot_t::trace_direction(const foundation::vec3& eye_p
                                                    const config::combat_profile::triggerbot& cfg) const
 {
     constexpr auto max_range{8192.0f};
-    // Trigger prediction follows the sampled target state only. Network ping is not
-    // an aim-ahead horizon; server lag compensation consumes the historical sample.
     const auto prediction_time =
         cfg.predictive ? std::clamp(static_cast<float>(cfg.delay) * 0.001f + game::rules::simulation_step, 0.0f, 0.12f)
                        : 0.0f;
@@ -166,11 +164,6 @@ void aimbot_t::triggerbot(const foundation::vec3& eye_pos, const foundation::vec
     }
 
     const auto& ctx = ballistics().ctx();
-    // Journal why a trigger that should fire does not (at most 4 times a second): code = reason << 24 | a << 8 | b.
-    // 10: the game reports something under the crosshair but our own trace hits no enemy hitbox;
-    // 11/12: hit but blocked by minimum damage / lethal only; 20: waiting for the planned time (a = ms left);
-    // 22: Windows did not accept the press (a = error); 23: a previous press is still held (a = ms overdue);
-    // 24: hit chance too low (a = percent reached, b = percent wanted); 25: the target left the crosshair.
     const auto note = [&](const std::uint32_t reason, const float a, const float b)
     {
         if (!m_trigger_note.allow(now))
@@ -211,8 +204,6 @@ void aimbot_t::triggerbot(const foundation::vec3& eye_pos, const foundation::vec
             return;
         }
 
-        // CViewRender already contains the final rendered camera orientation. Adding
-        // AimPunch here a second time makes the miss grow with target distance.
         const auto trace_angles = view_angles;
         foundation::vec3 forward{};
         trace_angles.to_directions(&forward, nullptr, nullptr);
@@ -279,9 +270,6 @@ void aimbot_t::triggerbot(const foundation::vec3& eye_pos, const foundation::vec
     if (hit_probability < cfg.hitchance / 100.0f)
     {
         note(24, hit_probability * 100.0f, cfg.hitchance);
-        // The estimate must follow the aim, not the moment the shot was planned: the planning snapshot can
-        // sit on the edge of a hitbox and never reach the wanted chance however well the crosshair is placed
-        // now. Take the current aim and target again; if the crosshair left the enemy, start over.
         if (!players.empty())
         {
             foundation::vec3 forward{};
@@ -304,8 +292,6 @@ void aimbot_t::triggerbot(const foundation::vec3& eye_pos, const foundation::vec
         return;
     }
 
-    // Once committed, do not consult the target again. A failed syscall is not a
-    // shot: retain the schedule and retry on the next 250 Hz pass.
     const auto shots_before =
         pawn ? game::bound_memory().process.load<std::int32_t>(pawn + SCHEMA("C_CSPlayerPawn", "m_iShotsFired"_id))
              : -1;
@@ -336,4 +322,4 @@ void aimbot_t::triggerbot(const foundation::vec3& eye_pos, const foundation::vec
 }
 
 
-} // namespace features::aimbot
+}

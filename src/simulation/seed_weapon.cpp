@@ -55,13 +55,13 @@ bool read_fields(std::uintptr_t object, std::array<snapshot_field, Count> fields
     }
     return true;
 }
-} // namespace
+}
 
 bool ballistics_t::seed_weapon(std::uintptr_t pawn, std::uintptr_t controller, const foundation::vec3& velocity,
                                context& output)
 {
     VESTA_PERF_SCOPE(seed_weapon_read);
-    (void)velocity; // API compatibility; accuracy uses velocity captured inside this snapshot.
+    (void)velocity;
     output = {};
     if (!pawn || !controller)
         return false;
@@ -92,7 +92,6 @@ bool ballistics_t::seed_weapon(std::uintptr_t pawn, std::uintptr_t controller, c
                       &ctx.item_def_idx, sizeof(ctx.item_def_idx)))
         return false;
 
-    // Read immutable weapon data before opening the dynamic player/weapon epoch.
     std::array<float, 2> spread_values{}, inaccuracy_move{}, max_speed{};
     float jump_initial{}, jump_apex{};
     if (!read_fields(ctx.weapon_vdata,
@@ -169,7 +168,6 @@ bool ballistics_t::seed_weapon(std::uintptr_t pawn, std::uintptr_t controller, c
         !process.copy(pawn + simulation_offset, &confirmed_simulation_tick, sizeof(confirmed_simulation_tick)))
         return false;
     ctx.seed_snapshot_end = std::chrono::steady_clock::now();
-    // The two clocks need only remain unchanged; their numerical values need not agree.
     if (confirmed_tick_base != ctx.player_tick || confirmed_simulation_tick != ctx.seed_simulation_tick ||
         !shot_model::finite(accuracy_view) || !shot_model::finite(ctx.seed_view_angles) ||
         std::abs(ctx.seed_view_angles.x) > 89.0f || std::abs(ctx.seed_view_angles.y) > 360.0f ||
@@ -215,4 +213,4 @@ bool ballistics_t::seed_weapon(std::uintptr_t pawn, std::uintptr_t controller, c
 {
     return seed_weapon(pawn, controller, foundation::vec3{}, output);
 }
-} // namespace simulation
+}

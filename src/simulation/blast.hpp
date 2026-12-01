@@ -107,11 +107,10 @@ private:
     mutable std::shared_mutex m_mutex{};
 };
 
-// The blast damage model of the current map, shared by every consumer.
 inline blast_model& blast_damage()
 {
     static blast_model value{};
     return value;
 }
 
-} // namespace simulation
+}

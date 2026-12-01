@@ -8,9 +8,6 @@
 
 namespace ui
 {
-// Orders the overlay's GPU work against the game's: the scheduling class is process-wide (gdi32
-// D3DKMTSetProcessSchedulingPriorityClass), the thread priority orders this device within the class. A refused class
-// falls back to normal so a failure can never leave the overlay above the game by accident.
 [[nodiscard]] inline HRESULT set_overlay_gpu_priority(ID3D11Device* device, const gpu_priority_plan plan)
 {
     using set_class_fn = LONG(APIENTRY*)(HANDLE, INT);
@@ -109,4 +106,4 @@ namespace ui
               (tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u);
     return d;
 }
-} // namespace ui
+}

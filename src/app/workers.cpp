@@ -29,8 +29,6 @@ namespace app::workers
 namespace
 {
 
-// Progress markers for the watchdog: the game loop stamps which stage it is
-// about to run, so if it ever stops advancing we can see exactly where.
 constexpr const char* k_step_names[]{
     "local.update",   "auto_accept.tick",  "entities.refresh", "collector.run", "map-name read",
     "parse dispatch", "bomb_damage.parse", "heartbeat",        "sleep",
@@ -74,13 +72,11 @@ std::atomic<std::uint64_t> g_game_iter{0};
     return grenade.enabled && key_down(grenade.key);
 }
 
-} // namespace
+}
 
 namespace
 {
 
-// Reads the current map name from the engine's global variables. The slot moves between game builds, so it is
-// found by probing once and then read from the same offset until it stops holding a map name.
 class map_name_reader
 {
 public:
@@ -102,8 +98,6 @@ std::string map_name_reader::read(std::uintptr_t global_vars)
         }
 
         auto value = app::context().process.load_text(ptr, 64);
-        // Community servers append their own title ("awp_lego_2 | Server name | site.ru"): the map is the
-        // first word. Without this the whole slot was rejected and no geometry was ever requested.
         if (const auto space = value.find(' '); space != std::string::npos)
             value.resize(space);
         if (value.size() < 3)
@@ -124,8 +118,6 @@ std::string map_name_reader::read(std::uintptr_t global_vars)
             has_separator |= (c == '_' || c == '/');
         }
 
-        // All real map identifiers contain '_' or a path separator; plain words
-        // are far more likely to be an unrelated string field.
         return has_separator ? value : std::string{};
     };
 
@@ -160,7 +152,7 @@ std::string map_name_reader::read(std::uintptr_t global_vars)
     return {};
 }
 
-} // namespace
+}
 
 void game(control control)
 {
@@ -357,7 +349,6 @@ void watchdog(control control)
 
 void combat(control control)
 {
-    // 250 Hz lets the seed trigger react within one server tick (15.625 ms at 64 Hz).
     constexpr auto target_tps{250};
     constexpr auto tick_interval = std::chrono::nanoseconds(1'000'000'000 / target_tps);
     auto next_tick = std::chrono::steady_clock::now();
@@ -403,8 +394,6 @@ void combat(control control)
 
 void movement(control control)
 {
-    // Movement tricks are command-timing features. Keep their memory reads and
-    // input independent from the much heavier aim/ballistics pass.
     constexpr auto active_interval = std::chrono::milliseconds(1);
     constexpr auto idle_interval = std::chrono::milliseconds(4);
     ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_NORMAL);
@@ -496,4 +485,4 @@ void seed_trigger(control control)
     }
 }
 
-} // namespace app::workers
+}

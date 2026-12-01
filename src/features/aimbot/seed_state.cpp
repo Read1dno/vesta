@@ -18,4 +18,4 @@ std::optional<foundation::vec3> read_seed_punch(std::uintptr_t pawn)
     return simulation::read_cached_punch(game::bound_memory().process, pawn,
                                          SCHEMA("C_CSPlayerPawn", "m_pAimPunchServices"_id));
 }
-} // namespace features::aimbot
+}

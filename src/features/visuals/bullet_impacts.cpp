@@ -180,7 +180,6 @@ struct history_candidate
     {
         for (const auto& value : std::span{candidates}.first(candidate_count))
         {
-            // Newest command entry at this tick; duplicates share angle+seed.
             if (value.player_tick == cand_tick && is_command_entry(value.bits) &&
                 (!chosen || value.index > chosen->index))
             {
@@ -261,8 +260,6 @@ struct history_candidate
         const auto capsule = game::place_hitbox(bone, hitbox);
         if (capsule.radius > 0.0f)
         {
-            // Impact records are decal/contact points, so allow a small skin-width
-            // around the exact capsule surface to absorb snapshot timing differences.
             const auto radius = capsule.radius + 5.0f;
             if (point_segment_distance_sqr(impact, capsule.start, capsule.end) <= radius * radius)
             {
@@ -271,8 +268,6 @@ struct history_candidate
         }
         else
         {
-            // Non-capsule hitboxes are conservatively represented by their rotated
-            // bounding sphere. This path is rare for player models.
             const auto center = capsule.center();
             const auto radius = (capsule.end - capsule.start).length() * 0.5f + 5.0f;
             if (impact.distance_sqr(center) <= radius * radius)
@@ -287,13 +282,11 @@ struct history_candidate
         return false;
     }
 
-    // Geometry may be unavailable for one snapshot during model transitions.
-    // Fall back to a player-sized capsule instead of dropping an obvious impact.
     const auto delta = impact - player.collision_center;
     return delta.x * delta.x + delta.y * delta.y <= 36.0f * 36.0f && std::abs(delta.z) <= 54.0f;
 }
 
-} // namespace
+}
 
 namespace features::visuals
 {
@@ -351,27 +344,22 @@ void bullet_impacts_t::capture_shot()
         game::bound_memory().process.load<float>(weapon + SCHEMA("C_CSWeaponBase", "m_fLastShotTime"_id));
     const auto historical_ctx = simulation::ballistics().shot_ctx(fire_time, weapon, post_shot_time);
 
-    // Validate fallback context by checking on_ground consistency.
-    // Don't use cached context from a different shot state (e.g., standing vs jumping).
     auto ctx = historical_ctx.valid
                    ? historical_ctx
                    : (m_has_cached_weapon_ctx && m_cached_weapon_ctx.weapon == current_ctx.weapon &&
-                              m_cached_weapon_ctx.on_ground == current_ctx.on_ground // check consistency
+                              m_cached_weapon_ctx.on_ground == current_ctx.on_ground
                           ? m_cached_weapon_ctx
                           : current_ctx);
 
-    // If using current_ctx (real-time), recalculate inaccuracy using pre-shot velocity.
-    // This handles cases where shot_ctx() found no valid historical sample.
     if (ctx.weapon == current_ctx.weapon && !historical_ctx.valid)
     {
-        // Recalculate inaccuracy using pre-shot velocity that was just captured in tick()
         auto dbg = ctx.debug;
         ctx.inaccuracy =
-            simulation::ballistics().get_inaccuracy_preshot(ctx.velocity,  // Use pre-shot velocity from context
-                                                            ctx.on_ground, // Use pre-shot on_ground from context
-                                                            ctx.debug.accuracy_penalty, // From pre-shot context
+            simulation::ballistics().get_inaccuracy_preshot(ctx.velocity,
+                                                            ctx.on_ground,
+                                                            ctx.debug.accuracy_penalty,
                                                             ctx.recoil_index,
-                                                            ctx.is_walking, // Use pre-shot walking state
+                                                            ctx.is_walking,
                                                             dbg);
         ctx.debug = dbg;
     }
@@ -412,7 +400,6 @@ void bullet_impacts_t::capture_shot()
 
     const auto seed_tick = history.player_tick > 0 ? history.player_tick : history.render_tick;
 
-    // FX_FireBullets increments the SHA result once before seeding Valve RNG.
     const auto seed = simulation::ballistics().derive_command_seed(shot_angles, seed_tick) + 1u;
     const auto weapon_vdata = game::local_player().weapon_vdata();
     const auto raw_range =
@@ -505,8 +492,6 @@ void bullet_impacts_t::resolve_pending_traces() {}
 void bullet_impacts_t::poll_server_hits()
 {
     const auto pawn = game::local_player().pawn();
-    // A single failed local-player read must not erase the counter baseline: the
-    // next successful sample could already contain the hit we are waiting for.
     if (!pawn)
         return;
     if (pawn != m_hit_counter_pawn)
@@ -995,8 +980,6 @@ bool bullet_impacts_t::bullet_hit_endpoint(std::uintptr_t entity, const foundati
         }
     }
 
-    // Some effects are already authored in world space. Their scene-node origin is
-    // the actual contact point and is safer than extending a ray to weapon range.
     const auto node =
         game::bound_memory().process.load<std::uintptr_t>(entity + SCHEMA("C_BaseEntity", "m_pGameSceneNode"_id));
     if (node)
@@ -1057,7 +1040,6 @@ void bullet_impacts_t::collect_bullet_hit_models(std::uintptr_t pawn, bool enemy
     std::uintptr_t data{};
     std::size_t count{};
 
-    // Current CUtlVector layout is size@+0, data@+8, capacity@+16, flags@+20.
     if (vector.size > 0 && vector.size <= 128 && vector.capacity >= vector.size && vector.capacity <= 128 &&
         game::is_user_pointer(vector.data))
     {
@@ -1165,8 +1147,6 @@ void bullet_impacts_t::collect_bullet_service_impacts(std::uintptr_t pawn)
 
     const auto total = static_cast<std::size_t>(std::max(entries.size, 0));
 
-    // Identity key: position bits combined with the timestamp bits. Two pellets
-    // share a timestamp but never a position, so position must be part of it.
     const auto impact_key = [](const bullet_service_impact& v) -> std::uint64_t
     {
         auto bits = [](float f)
@@ -1175,7 +1155,7 @@ void bullet_impacts_t::collect_bullet_service_impacts(std::uintptr_t pawn)
             std::memcpy(&u, &f, 4);
             return u;
         };
-        std::uint64_t h = 1469598103934665603ull; // FNV-1a offset basis
+        std::uint64_t h = 1469598103934665603ull;
         for (const auto u : {bits(v.position.x), bits(v.position.y), bits(v.position.z), bits(v.timestamp)})
         {
             h = (h ^ u) * 1099511628211ull;
@@ -1197,7 +1177,7 @@ void bullet_impacts_t::collect_bullet_service_impacts(std::uintptr_t pawn)
     constexpr std::size_t k_window = 512;
     std::array<bullet_service_impact, k_window> impacts{};
     const auto count = std::min(total, k_window);
-    const auto begin_index = total - count; // newest entries are appended last
+    const auto begin_index = total - count;
     if (count && !game::bound_memory().process.copy(entries.data + begin_index * sizeof(bullet_service_impact),
                                                     impacts.data(), count * sizeof(bullet_service_impact)))
     {
@@ -1217,7 +1197,6 @@ void bullet_impacts_t::collect_bullet_service_impacts(std::uintptr_t pawn)
         return;
     }
 
-    // Collect this frame's unseen impacts, oldest first.
     struct fresh_impact
     {
         std::uint64_t key;
@@ -1285,8 +1264,6 @@ void bullet_impacts_t::collect_bullet_service_impacts(std::uintptr_t pawn)
             continue;
         }
 
-        // Group by the game shot_time so a penetrating bullet's holes join one
-        // tracer (one origin, several cubes) instead of spawning diverging lines.
         add_tracer(start, impact.position, true, impact.timestamp);
     }
 
@@ -1918,7 +1895,6 @@ void bullet_impacts_t::on_render(render::draw::draw_list& draw_list)
     const auto cam_origin = game::camera().origin();
     const auto [scr_w, scr_h] = render::draw::get_display_size();
 
-    // Project a single world point to screen; false if behind the camera.
     const auto project = [&](const foundation::vec3& p, foundation::vec2& out) -> bool
     {
         const auto x = matrix[0][0] * p.x + matrix[0][1] * p.y + matrix[0][2] * p.z + matrix[0][3];
@@ -1933,8 +1909,6 @@ void bullet_impacts_t::on_render(render::draw::draw_list& draw_list)
         return true;
     };
 
-    // Project a world segment to screen, clipping the near plane so a start
-    // point beside the camera still yields the visible part of the line.
     const auto clip_line = [&](const foundation::vec3& p0, const foundation::vec3& p1, foundation::vec2& s0,
                                foundation::vec2& s1) -> bool
     {
@@ -2097,4 +2071,4 @@ void bullet_impacts_t::on_render(render::draw::draw_list& draw_list)
     }
 }
 
-} // namespace features::visuals
+}

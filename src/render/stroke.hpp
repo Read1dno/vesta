@@ -1,10 +1,5 @@
 #pragma once
 
-// Cleaning of screen-space polylines before a thick stroke is drawn. A thick polyline joins its segments with mitres
-// computed from each segment's direction, and lines projected from the world break that at some view angles:
-// neighbouring samples land a fraction of a pixel apart (the direction of a near-zero segment is noise and the outline
-// wobbles like a wave) or the line folds back on screen (the mitre shoots out). Points closer than `min_step` pixels to
-// the previous one are dropped and the stroke is split into runs at folds sharper than ~110 degrees.
 
 #include <cmath>
 #include <cstddef>
@@ -29,10 +24,9 @@ struct clean_stroke
 {
     std::vector<stroke_point> points{};
     std::vector<stroke_run> runs{};
-    bool closed{}; // still closed: only when the input was and no fold split it
+    bool closed{};
 };
 
-// `points` holds x, y pairs.
 inline void clean_polyline(std::span<const float> points, const bool closed, clean_stroke& out,
                            const float min_step = 1.5f)
 {
@@ -81,4 +75,4 @@ inline void clean_polyline(std::span<const float> points, const bool closed, cle
     out.closed = closed && out.runs.empty();
     out.runs.push_back({start, out.points.size() - start});
 }
-} // namespace render::draw
+}

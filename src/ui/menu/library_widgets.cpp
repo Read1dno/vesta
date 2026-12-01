@@ -11,7 +11,6 @@ namespace ui::menu::detail
 {
 namespace
 {
-constexpr float k_tile_rounding = 10.0f;
 constexpr float k_small_height = 28.0f;
 
 [[nodiscard]] ImVec4 tone_color(const tone kind)
@@ -40,9 +39,8 @@ void stroke(ImDrawList* draw, const ImVec2 center, std::initializer_list<ImVec2>
     }
 }
 
-// The entry of each open action menu that waits for its confirming second click.
 std::unordered_map<ImGuiID, int> g_armed_actions{};
-} // namespace
+}
 
 void draw_glyph(ImDrawList* draw, const glyph icon, const ImVec2 center, const ImU32 color)
 {
@@ -57,6 +55,10 @@ void draw_glyph(ImDrawList* draw, const glyph icon, const ImVec2 center, const I
             break;
         case glyph::folder:
             draw_action_icon(draw, row_action_icon::folder, center, color);
+            break;
+        case glyph::script:
+            stroke(draw, center, {{-2.0f, -4.0f}, {-6.0f, 0.0f}, {-2.0f, 4.0f}}, color);
+            stroke(draw, center, {{2.0f, -4.0f}, {6.0f, 0.0f}, {2.0f, 4.0f}}, color);
             break;
         case glyph::shield:
             stroke(draw, center,
@@ -77,37 +79,69 @@ void draw_glyph(ImDrawList* draw, const glyph icon, const ImVec2 center, const I
     }
 }
 
-void wide_card(const char* id, const char* title, const callback_ref body, const float actions_width,
-               const callback_ref actions)
+void library_workspace(const char* id, const char* title, const char* description, glyph icon, callback_ref body,
+                       const float actions_width, callback_ref actions)
 {
-    // A fixed window inside the page: from the top of the free space to the bottom of the page.
     const auto top = std::max(g_cards_y[0], g_cards_y[1]);
     const auto width = g_cards_width * 2.0f + 20.0f;
     const auto page_bottom = ImGui::GetWindowPos().y + ImGui::GetWindowHeight();
-    const auto height = std::max(160.0f, page_bottom - (g_cards_origin.y + top) - 1.0f);
-    const auto* title_font = render::fonts().menu_semibold_13;
-    const auto title_size = title_font && title_font->im_font ? title_font->font_size : ImGui::GetFontSize();
-    ImGui::SetCursorScreenPos({g_cards_origin.x, g_cards_origin.y + top});
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, k_bg_card);
-    ImGui::PushStyleColor(ImGuiCol_Border, k_border);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 14.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {20.0f, 16.0f});
-    ImGui::BeginChild(id, {width, height}, true, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    const auto title_pos = ImGui::GetCursorScreenPos();
+    const auto origin = g_cards_origin + ImVec2{0.0f, top};
+    const auto height = std::max(160.0f, page_bottom - origin.y - 1.0f);
+    auto* parent = ImGui::GetWindowDrawList();
+    parent->AddRectFilled(origin, origin + ImVec2{width, height}, packed(k_bg_card), 13.0f);
+    parent->AddRect(origin, origin + ImVec2{width, height}, packed(k_border), 13.0f);
+
+    ImGui::SetCursorScreenPos(origin);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16.0f, 14.0f});
+    ImGui::BeginChild(id, {width, height}, ImGuiChildFlags_AlwaysUseWindowPadding,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
+    const auto header = ImGui::GetCursorScreenPos();
     const auto right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
-    draw_section_title(ImGui::GetWindowDrawList(), title_pos, right - actions_width - 12.0f,
-                       render::localization::tr(title));
-    ImGui::SetCursorScreenPos({right - actions_width, title_pos.y + (title_size - k_small_height) * 0.5f});
+    auto* draw = ImGui::GetWindowDrawList();
+    constexpr float badge = 36.0f;
+    const ImVec4 accent_soft{k_accent.x, k_accent.y, k_accent.z, 0.16f};
+    draw->AddRectFilled(header, header + ImVec2{badge, badge}, packed(accent_soft), 9.0f);
+    draw_glyph(draw, icon, header + ImVec2{badge * 0.5f, badge * 0.5f}, packed(k_text_main));
+
+    const auto* title_font = render::fonts().menu_semibold_13;
+    auto* font = title_font && title_font->im_font ? title_font->im_font : ImGui::GetFont();
+    const auto copy = header + ImVec2{badge + 11.0f, -1.0f};
+    const auto* heading = render::localization::tr(title);
+    const auto* subtitle = render::localization::tr(description);
+    const auto text_width = std::max(font->CalcTextSizeA(17.0f, FLT_MAX, 0.0f, heading).x,
+                                     ImGui::CalcTextSize(subtitle).x);
+    const bool stack_actions = copy.x + text_width + 14.0f + actions_width > right;
+    const auto copy_end = stack_actions ? right : right - actions_width - 10.0f;
+    draw->PushClipRect(copy, {std::max(copy.x, copy_end), header.y + badge + 1.0f}, true);
+    draw->AddText(font, 17.0f, copy, packed(k_text_main), heading);
+    draw->AddText(copy + ImVec2{0.0f, 22.0f}, packed(k_text_muted), subtitle);
+    draw->PopClipRect();
+
+    const auto actions_y = stack_actions ? header.y + badge + 9.0f : header.y + (badge - k_small_height) * 0.5f;
+    ImGui::SetCursorScreenPos({std::max(header.x, right - actions_width), actions_y});
     actions();
-    ImGui::SetCursorScreenPos(title_pos);
-    ImGui::Dummy({0.0f, title_size});
-    ImGui::Dummy({0.0f, 12.0f});
+    const float separator_y = std::max(header.y + badge, actions_y + k_small_height) + 11.0f;
+    draw->AddLine({header.x, separator_y}, {right, separator_y}, packed(k_border_light));
+    ImGui::SetCursorScreenPos({header.x, separator_y + 12.0f});
     body();
     ImGui::EndChild();
-    ImGui::PopStyleVar(3);
-    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar();
     g_cards_y[0] = g_cards_y[1] = top + height + 20.0f;
+}
+
+void library_list_heading(const char* label, const std::size_t count)
+{
+    const auto* title = render::localization::tr(label);
+    const auto total = std::to_string(count);
+    const auto start = ImGui::GetCursorScreenPos();
+    const auto extent = ImGui::CalcTextSize(title);
+    const auto number = ImGui::CalcTextSize(total.c_str());
+    const auto chip = start + ImVec2{extent.x + 8.0f, 0.0f};
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->AddText(start + ImVec2{0.0f, 3.0f}, packed(k_text_muted), title);
+    draw->AddRectFilled(chip, chip + ImVec2{number.x + 12.0f, 20.0f}, packed(k_bg_hover), 7.0f);
+    draw->AddText(chip + ImVec2{6.0f, 3.0f}, packed(k_text_main), total.c_str());
+    ImGui::Dummy({extent.x + 20.0f + number.x, 24.0f});
 }
 
 float small_button_width(const char* label, const glyph icon)
@@ -119,8 +153,7 @@ float small_button_width(const char* label, const glyph icon)
 bool small_button(const char* id, const glyph icon, const char* label, const tone kind)
 {
     const auto width = small_button_width(label, icon);
-    ImGui::InvisibleButton(id, {width, k_small_height});
-    const auto clicked = ImGui::IsItemClicked();
+    const auto clicked = ImGui::InvisibleButton(id, {width, k_small_height}, ImGuiButtonFlags_EnableNav);
     const auto hovered = ImGui::IsItemHovered();
     pointer_cursor_if_hovered();
     const auto item = ImGui::GetItemID();
@@ -146,8 +179,7 @@ bool small_button(const char* id, const glyph icon, const char* label, const ton
 
 bool pill_button(const char* id, const char* label, const float width, const tone kind, const float height)
 {
-    ImGui::InvisibleButton(id, {width, height});
-    const auto clicked = ImGui::IsItemClicked();
+    const auto clicked = ImGui::InvisibleButton(id, {width, height}, ImGuiButtonFlags_EnableNav);
     const auto hovered = ImGui::IsItemHovered();
     pointer_cursor_if_hovered();
     const auto item = ImGui::GetItemID();
@@ -207,9 +239,9 @@ int action_menu(const char* id, const std::span<const menu_action> actions)
     constexpr float button = 30.0f;
     constexpr float row = 32.0f;
     ImGui::PushID(id);
-    ImGui::InvisibleButton("##more", {button, button});
+    const auto pressed = ImGui::InvisibleButton("##more", {button, button}, ImGuiButtonFlags_EnableNav);
     const auto popup_id = ImGui::GetID("##actions");
-    if (ImGui::IsItemClicked())
+    if (pressed)
     {
         ImGui::OpenPopup("##actions");
         g_armed_actions.erase(popup_id);
@@ -230,7 +262,9 @@ int action_menu(const char* id, const std::span<const menu_action> actions)
         width = std::max(width, ImGui::CalcTextSize(render::localization::tr(action.label)).x + 36.0f);
     width = std::max(width, ImGui::CalcTextSize(render::localization::tr("Click again to confirm")).x + 36.0f);
     const auto height = 8.0f + row * static_cast<float>(actions.size());
-    ImGui::SetNextWindowPos({button_max.x - width, button_max.y + 6.0f}, ImGuiCond_Always);
+    const auto bottom = settings_bounds_max().y - 8.0f;
+    const float y = button_max.y + height + 6.0f <= bottom ? button_max.y + 6.0f : button_min.y - height - 6.0f;
+    ImGui::SetNextWindowPos({std::max(settings_bounds_min().x + 8.0f, button_max.x - width), y}, ImGuiCond_Always);
     ImGui::SetNextWindowSize({width, height}, ImGuiCond_Always);
     ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4{0, 0, 0, 0});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
@@ -253,7 +287,7 @@ int action_menu(const char* id, const std::span<const menu_action> actions)
             const auto& action = actions[static_cast<std::size_t>(index)];
             ImGui::PushID(index);
             ImGui::SetCursorScreenPos({min.x + 4.0f, min.y + 4.0f + row * static_cast<float>(index)});
-            ImGui::InvisibleButton("##action", {width - 8.0f, row});
+            const auto pressed_action = ImGui::InvisibleButton("##action", {width - 8.0f, row}, ImGuiButtonFlags_EnableNav);
             const auto hovered = ImGui::IsItemHovered();
             pointer_cursor_if_hovered();
             const auto item_min = ImGui::GetItemRectMin();
@@ -270,7 +304,7 @@ int action_menu(const char* id, const std::span<const menu_action> actions)
             popup->AddText({item_min.x + 12.0f, item_min.y + (row - ImGui::GetTextLineHeight()) * 0.5f},
                            packed(action.kind == tone::danger ? color : mix(k_text_muted, k_text_main, item_hover)),
                            text);
-            if (ImGui::IsItemClicked())
+            if (pressed_action)
             {
                 if (action.confirm && !waiting)
                     g_armed_actions[popup_id] = index;
@@ -295,13 +329,14 @@ int action_menu(const char* id, const std::span<const menu_action> actions)
 
 void tile_background(ImDrawList* draw, const ImVec2 min, const ImVec2 max, const float hover, const bool active)
 {
-    auto fill = mix(ImVec4{1.0f, 1.0f, 1.0f, 0.035f}, ImVec4{1.0f, 1.0f, 1.0f, 0.07f}, hover);
+    draw->AddLine({min.x, max.y}, {max.x, max.y}, packed(k_border_light));
+    if (hover > 0.0f || active)
+    {
+        const auto fill = active ? ImVec4{k_accent.x, k_accent.y, k_accent.z, 0.09f}
+                                 : ImVec4{1.0f, 1.0f, 1.0f, hover * 0.035f};
+        draw->AddRectFilled(min, max, packed(fill), 5.0f);
+    }
     if (active)
-        fill = mix(fill, ImVec4{k_accent.x, k_accent.y, k_accent.z, 0.16f}, 0.85f);
-    draw->AddRectFilled(min, max, packed(fill), k_tile_rounding);
-    const auto edge = active ? ImVec4{k_accent.x, k_accent.y, k_accent.z, 0.55f} : mix(k_border, k_border_light, hover);
-    draw->AddRect(min, max, packed(edge), k_tile_rounding);
-    if (active)
-        draw->AddRectFilled({min.x + 1.0f, min.y + 12.0f}, {min.x + 4.0f, max.y - 12.0f}, packed(k_accent), 2.0f);
+        draw->AddRectFilled({min.x, min.y + 12.0f}, {min.x + 2.0f, max.y - 12.0f}, packed(k_accent), 1.0f);
 }
-} // namespace ui::menu::detail
+}

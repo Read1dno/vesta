@@ -9,8 +9,6 @@
 namespace features::aimbot::detail
 {
 
-// A new command can still describe an older camera state; only bounded
-// feedback may correct the faster worker's predicted camera position.
 [[nodiscard]] inline float selection_cost(const float fov, const bool held) noexcept
 {
     return fov - (held ? 0.12f : 0.0f);
@@ -65,4 +63,4 @@ reconcile_control_angles(const foundation::vec3& predicted, const foundation::ve
             false};
 }
 
-} // namespace features::aimbot::detail
+}

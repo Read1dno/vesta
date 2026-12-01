@@ -211,4 +211,4 @@ sweep_sphere_triangle(const foundation::vec3& origin, const foundation::vec3& di
     return nearest;
 }
 
-} // namespace simulation::geometry
+}

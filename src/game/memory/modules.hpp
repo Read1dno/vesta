@@ -24,4 +24,4 @@ public:
     std::uintptr_t panorama{};
 };
 
-} // namespace game
+}

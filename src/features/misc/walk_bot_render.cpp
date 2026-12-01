@@ -22,7 +22,6 @@ void walk_bot_t::on_render(render::draw::draw_list& draw_list)
     if (!cfg.enabled)
         return;
 
-    // Recording: a red dot and REC in the top-left corner.
     bool recording{};
     {
         std::scoped_lock lock(m_route_mutex);
@@ -57,7 +56,6 @@ void walk_bot_t::on_render(render::draw::draw_list& draw_list)
         return color;
     };
 
-    // Recorded routes of this map and side, in amber, each as its own line (jumps and crouches are on the points).
     if (cfg.show_recordings && recordings)
     {
         constexpr render::draw::rgba recorded_color{255, 196, 90, 170};
@@ -81,7 +79,6 @@ void walk_bot_t::on_render(render::draw::draw_list& draw_list)
         }
     }
 
-    // The navigation mesh around the player: polygon edges the eye can see, fading with distance.
     if (cfg.show_mesh && graph)
     {
         const auto& edges = graph->edges();
@@ -93,7 +90,6 @@ void walk_bot_t::on_render(render::draw::draw_list& draw_list)
         }
         const auto range = cfg.mesh_distance;
         const auto lift = foundation::vec3{0.0f, 0.0f, 1.5f};
-        // Line of sight is refreshed for a slice of the edges every frame.
         if (simulation::collision().valid() && !edges.empty())
         {
             for (int checked = 0, scanned = 0; checked < 320 && scanned < static_cast<int>(edges.size()); ++scanned)
@@ -130,7 +126,6 @@ void walk_bot_t::on_render(render::draw::draw_list& draw_list)
 
     if (!cfg.show_path || !route || route->empty())
         return;
-    // A door or breakable the bot is dealing with.
     {
         const auto mark = m_render_obstacle.load(std::memory_order_acquire);
         if (mark.x != 0.0f || mark.y != 0.0f)
@@ -142,7 +137,6 @@ void walk_bot_t::on_render(render::draw::draw_list& draw_list)
     }
     const auto total = route->back().distance;
     const auto lift = foundation::vec3{0.0f, 0.0f, 2.0f};
-    // The line ahead, as one stroke per stretch of samples so its alpha can fade along the way.
     std::vector<float> stroke;
     float stroke_alpha = 1.0f;
     const auto flush = [&]
@@ -229,4 +223,4 @@ void walk_bot_t::on_render(render::draw::draw_list& draw_list)
             draw_list.add_polyline(ring, cfg.path_color, true, cfg.path_thickness);
     }
 }
-} // namespace features::misc
+}

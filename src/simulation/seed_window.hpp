@@ -7,9 +7,6 @@ namespace simulation::seed_window
 {
 using shot_model::vec3;
 
-// Native shot ticks paired with an external click read at `tick`: network clicks landed
-// on sim+1 (the selected tick) or sim, never sim+2; host clicks are unmeasured, so both
-// neighbouring ticks stay plausible. A shot is safe only if every plausible tick hits.
 struct tick_set
 {
     std::array<int, 2> ticks{};
@@ -57,7 +54,6 @@ private:
     shot_model::recoil_cache m_unpredictable{};
 };
 
-// Sub-tick fractions where the ray is traced; punch is smooth within one tick.
 inline constexpr std::array<float, 3> k_ray_fractions{0.0f, 0.5f, 0.99999f};
 inline constexpr int k_seed_probes = 9;
 
@@ -81,8 +77,6 @@ enum class status
     return angles;
 }
 
-// The click's sub-tick fraction is unknown before it is sent, so the seed must be the
-// same for every fraction in [0, 1); otherwise the tick is refused, not guessed.
 [[nodiscard]] inline status resolve(punch_sampler& sampler, const vec3& base, int tick, window& out) noexcept
 {
     out.tick = tick;
@@ -115,4 +109,4 @@ enum class status
     }
     return status::ok;
 }
-} // namespace simulation::seed_window
+}

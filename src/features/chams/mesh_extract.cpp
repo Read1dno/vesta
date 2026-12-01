@@ -117,13 +117,11 @@ struct buffer_desc
     std::uint32_t stride{};
     bool meshopt{};
 
-    // Byte offsets within one vertex, read from the buffer's own input
-    // layout. -1 means the buffer does not carry that attribute.
     int position_offset{-1};
     int blend_indices_offset{-1};
     int blend_weights_offset{-1};
     int uv_offset{-1};
-    int uv_format{-1}; // DXGI enum, as stored in m_Format
+    int uv_format{-1};
 };
 
 constexpr int k_format_r16g16_float{34};
@@ -139,7 +137,6 @@ constexpr int k_format_r32g32_float{16};
     std::uint32_t bits{};
     if (exponent == 0)
     {
-        // Zero or subnormal: renormalize into a float32 exponent.
         if (mantissa != 0)
         {
             auto e = -1;
@@ -158,7 +155,7 @@ constexpr int k_format_r32g32_float{16};
     }
     else if (exponent == 0x1F)
     {
-        bits = sign | 0x7F800000u | (mantissa << 13); // inf / nan
+        bits = sign | 0x7F800000u | (mantissa << 13);
     }
     else
     {
@@ -172,8 +169,6 @@ constexpr int k_format_r32g32_float{16};
 
 [[nodiscard]] bool semantic_is(std::string_view name, std::string_view wanted)
 {
-    // Valve is inconsistent about case ("blendweight0" and "BLENDWEIGHT0"
-    // both occur inside a single model), so this cannot be a plain compare.
     if (name.size() != wanted.size())
     {
         return false;
@@ -210,8 +205,6 @@ constexpr int k_format_r32g32_float{16};
                 continue;
             }
 
-            // The semantic is a fixed-size char array, so it can carry
-            // trailing NULs that must not become part of the name.
             auto name = name_kv->as_string();
             if (const auto nul = name.find('\0'); nul != std::string::npos)
             {
@@ -231,8 +224,6 @@ constexpr int k_format_r32g32_float{16};
                 d.blend_weights_offset = offset;
             else if (semantic_is(name, "TEXCOORD") && semantic_index == 0)
             {
-                // TEXCOORD1 is a second UV set (blood/decal masks); only the
-                // first one drives the albedo lookup.
                 d.uv_offset = offset;
                 d.uv_format = format_kv ? static_cast<int>(format_kv->as_int()) : -1;
             }
@@ -280,8 +271,6 @@ constexpr int k_format_r32g32_float{16};
         return false;
     }
 
-    // UVs are optional: a buffer without them still skins and shades, it
-    // just cannot be textured.
     const auto uv_size = desc.uv_format == k_format_r32g32_float ? 8u : 4u;
     const auto has_uv = desc.uv_format >= 0 && fits(desc.uv_offset, uv_size);
 
@@ -319,7 +308,7 @@ constexpr int k_format_r32g32_float{16};
                     std::memcpy(sv.uv, uv, 8);
                     break;
                 default:
-                    break; // unknown encoding -- leave at 0 rather than invent one
+                    break;
             }
         }
 
@@ -425,8 +414,6 @@ void compute_normals(skinned_mesh& mesh)
             mesh.vertices[vi].normal[2] += n[2];
         }
 
-        // Tangent aligned with increasing U. Degenerate UVs (a zero-area
-        // triangle in texture space) contribute nothing rather than a NaN.
         const auto* uv_a = mesh.vertices[idx[0]].uv;
         const auto* uv_b = mesh.vertices[idx[1]].uv;
         const auto* uv_c = mesh.vertices[idx[2]].uv;
@@ -461,15 +448,11 @@ void compute_normals(skinned_mesh& mesh)
         }
         else
         {
-            // Isolated or degenerate vertex -- any unit vector beats a zero
-            // normal, which would blow up every normalize() in the shader.
             n[0] = 0.0f;
             n[1] = 0.0f;
             n[2] = 1.0f;
         }
 
-        // Gram-Schmidt the accumulated tangent against the final normal so
-        // the two are orthogonal, which is what the shader's TBN assumes.
         const auto index = static_cast<std::size_t>(&vert - mesh.vertices.data());
         float t[3]{tangent_accum[index * 3 + 0], tangent_accum[index * 3 + 1], tangent_accum[index * 3 + 2]};
 
@@ -487,19 +470,17 @@ void compute_normals(skinned_mesh& mesh)
         }
         else
         {
-            // No usable UV gradient here: pick any vector perpendicular to
-            // the normal so the frame stays well formed.
             const float axis[3]{std::abs(n[0]) < 0.9f ? 1.0f : 0.0f, std::abs(n[0]) < 0.9f ? 0.0f : 1.0f, 0.0f};
             vert.tangent[0] = axis[1] * n[2] - axis[2] * n[1];
             vert.tangent[1] = axis[2] * n[0] - axis[0] * n[2];
             vert.tangent[2] = axis[0] * n[1] - axis[1] * n[0];
         }
 
-        vert.tangent[3] = 1.0f; // handedness; bitangent = cross(N, T) * w
+        vert.tangent[3] = 1.0f;
     }
 }
 
-} // namespace
+}
 
 skinned_mesh extract_mesh(assets::vpk_archive& vpk, const std::string& model_path)
 {
@@ -573,8 +554,6 @@ skinned_mesh extract_mesh(assets::vpk_archive& vpk, const std::string& model_pat
             const auto* mesh_entry = embedded->at(mesh_i);
             const auto name = mesh_entry->get("m_Name").as_string();
 
-            // First-person arm/viewmodel variants are never what an external
-            // chams overlay wants to draw on another player.
             if (contains_ci(name, "firstperson"))
             {
                 continue;
@@ -608,7 +587,6 @@ skinned_mesh extract_mesh(assets::vpk_archive& vpk, const std::string& model_pat
             }
             catch (const std::exception& error)
             {
-                // One malformed mesh group does not sink the whole model.
                 diagnostics::process_log().warning("[chams] mesh {} of {} unreadable: {}", name, model_path,
                                                    error.what());
                 continue;
@@ -750,8 +728,6 @@ std::vector<model_hitbox> extract_hitboxes(assets::vpk_archive& vpk, const std::
             return value && value->as_float3(xyz) ? foundation::vec3{xyz[0], xyz[1], xyz[2]} : foundation::vec3{};
         };
 
-        // The hitbox sets sit in the model data (MDAT) of the body mesh: an array of {key, value} pairs, the game
-        // uses the "cstrike" set.
         for (const auto* block : res.find_all("MDAT"))
         {
             assets::kv3::document document{};
@@ -808,4 +784,4 @@ std::vector<model_hitbox> extract_hitboxes(assets::vpk_archive& vpk, const std::
     return result;
 }
 
-} // namespace features::chams
+}

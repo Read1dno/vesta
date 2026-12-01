@@ -106,8 +106,6 @@ void aimbot_t::recoil_control(const config::combat_profile::aimbot& cfg, bool de
 
     if (!m_rcs_active)
     {
-        // Humanization varies both the small residual error and the time profile of
-        // this burst. It must not turn a high setting into a wildly wrong endpoint.
         const auto spread = std::clamp(cfg.rcs.randomness, 0.0f, 30.0f) * 0.001f;
         m_rcs_gain = m_rng.uniform(1.0f - spread, 1.0f + spread);
         const auto timing_spread = std::clamp(cfg.rcs.randomness, 0.0f, 30.0f) * 0.003f;
@@ -217,7 +215,7 @@ void aimbot_t::aimbot(const foundation::vec3& eye_pos, const foundation::vec3& v
         m_aim_sent_since_sample = {};
         m_aim_pending_since = {};
         m_aim_last_call = {};
-        m_aim_pawn = 0; // key released: the next acquisition starts fresh
+        m_aim_pawn = 0;
         m_aim_tracking_lag = 0.0f;
         m_aim_velocity_valid = false;
         return;
@@ -279,8 +277,6 @@ void aimbot_t::aimbot(const foundation::vec3& eye_pos, const foundation::vec3& v
             std::hypot(raw_angles.x - view_angles.x, foundation::wrap_yaw(raw_angles.y - view_angles.y));
         if (!std::isfinite(camera_gap) || camera_gap > 35.0f)
         {
-            // Keep the validated sequence boundary but do not steer from a stale or
-            // incorrectly resolved ring slot.
             command_angles_valid = false;
         }
     }
@@ -292,7 +288,6 @@ void aimbot_t::aimbot(const foundation::vec3& eye_pos, const foundation::vec3& v
     if (!freshest.is_valid())
         return;
 
-    // Reconstruct the picked point from the freshest complete bone transform.
     auto aim_point = tgt.aim_point;
     if (tgt.bone >= 0 && tgt.bone < 128)
     {
@@ -309,8 +304,6 @@ void aimbot_t::aimbot(const foundation::vec3& eye_pos, const foundation::vec3& v
             aim_point = fresh_point;
     }
 
-    // Smoothing 0 is an explicit snap mode. Humanizer path shaping must not turn
-    // it back into a delayed move or manufacture an overshoot around the target.
     const auto snap = cfg.smoothing <= 0;
     const auto h = snap ? 0.0f : std::clamp(cfg.humanize, 0, 100) / 100.0f;
 
@@ -318,7 +311,7 @@ void aimbot_t::aimbot(const foundation::vec3& eye_pos, const foundation::vec3& v
     const auto stale_control = dt <= 0.0f || dt > 0.1f;
     if (stale_control)
     {
-        dt = game::rules::simulation_step; // first command after a pause
+        dt = game::rules::simulation_step;
     }
     m_aim_last_call = now;
 
@@ -507,8 +500,6 @@ void aimbot_t::aimbot(const foundation::vec3& eye_pos, const foundation::vec3& v
         m_aim_velocity_valid = false;
         m_aim_velocity_samples = 0;
     }
-    // Prediction is allowed to refine the selected solution, but it may not pull
-    // the input outside the FOV policy that selected this target.
     if (get_fov(view_angles, eye_pos, aim_point) > selection_fov(cfg, eye_pos, aim_point))
     {
         return;
@@ -529,12 +520,6 @@ void aimbot_t::aimbot(const foundation::vec3& eye_pos, const foundation::vec3& v
     }
 
     const auto max_step = std::clamp(cfg.humanizer.max_step, 1.0f, 90.0f);
-    // A large turn is one hand movement, timed and shaped like a person's flick: the duration grows with the logarithm
-    // of the angle (Fitts: a 180 degree turn takes only about twice as long as a 10 degree one), the speed follows the
-    // minimum-jerk profile (smooth start, peak in the middle, smooth stop: no jump to full speed, no shake), and each
-    // tick covers its share of what is still left, so a moving target is followed. The hand lands a little short (or
-    // now and then past); the fine smoothing below finishes, and a miss of more than the fine zone is a second, shorter
-    // flick, the way a person corrects. Max Step scales the speed (24 is the reference).
     constexpr float k_fine_zone = 4.0f;
     const auto flick = h > 0.0f && dist > k_fine_zone;
     if (flick)
@@ -543,10 +528,9 @@ void aimbot_t::aimbot(const foundation::vec3& eye_pos, const foundation::vec3& v
         {
             m_flick_duration = flick::duration(dist, std::sqrt(max_step / 24.0f)) * m_rng.uniform(0.9f, 1.12f);
             m_flick_progress = 0.0f;
-            // Mostly a little short; past the target as often as the overshoot settings ask (their amount caps it).
             m_flick_bias = m_aim_overshoot > 1.0f ? std::min(m_aim_overshoot - 1.0f, 0.08f) * m_rng.uniform(0.4f, 1.0f)
                                                   : -m_rng.uniform(0.01f, 0.06f);
-            m_aim_overshoot = 1.0f; // used up by this flick
+            m_aim_overshoot = 1.0f;
             m_flick_active = true;
         }
         const auto from = m_flick_progress;
@@ -574,14 +558,11 @@ void aimbot_t::aimbot(const foundation::vec3& eye_pos, const foundation::vec3& v
             delta_x *= sampled_max_step / step_length;
             delta_y *= sampled_max_step / step_length;
         }
-        // Hand the speed back to the next flick so it does not restart from rest mid-motion.
         m_aim_flick_speed = dt > 0.0f ? std::sqrt(delta_x * delta_x + delta_y * delta_y) / dt : 0.0f;
     }
 
     if (h > 0.0f && flick)
     {
-        // Arc: a flick does not travel in a straight line; each step is bent sideways, peaking mid-flick and exactly
-        // zero at its end, so it never leaves the crosshair above or below the hitbox (the fine phase is straight).
         {
             const auto arc =
                 m_aim_curve * std::sin(std::clamp(m_flick_progress, 0.0f, 1.0f) * std::numbers::pi_v<float>);
@@ -661,4 +642,4 @@ void aimbot_t::aimbot(const foundation::vec3& eye_pos, const foundation::vec3& v
 }
 
 
-} // namespace features::aimbot
+}

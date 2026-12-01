@@ -99,7 +99,6 @@ std::atomic<std::uint64_t> rpm_failures{};
 std::atomic<std::uint64_t> rpm_ticks{};
 std::atomic<std::uint64_t> rpm_maximum{};
 std::atomic<std::int64_t> next_flush{};
-// Owned by whichever thread holds writer_mutex while flushing.
 std::mutex writer_mutex{};
 std::uint64_t last_cpu{};
 std::int64_t last_sample{};
@@ -155,7 +154,7 @@ std::filesystem::path output_directory{};
     return error ? std::filesystem::path{} : directory / L"performance.jsonl";
 #endif
 }
-} // namespace
+}
 
 namespace
 {
@@ -174,7 +173,7 @@ std::uint64_t cpu_time_100ns() noexcept
     { return (static_cast<std::uint64_t>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
     return value(kernel) + value(user);
 }
-} // namespace
+}
 
 std::int64_t timestamp() noexcept
 {
@@ -363,6 +362,6 @@ void flush_if_due(const bool force) noexcept
     }
 }
 
-} // namespace diagnostics::performance
+}
 
 #endif

@@ -77,4 +77,4 @@ inline auto_stop_t& auto_stop()
     return value;
 }
 
-} // namespace features::misc
+}

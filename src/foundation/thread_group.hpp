@@ -13,8 +13,6 @@
 namespace foundation
 {
 
-// start()/join() belong to the owner thread; request_stop() may run on any thread.
-// A common stop source stops ALL workers before the owner joins even the first.
 class thread_group final
 {
 public:
@@ -90,4 +88,4 @@ private:
     void* m_owner{};
 };
 
-} // namespace foundation
+}

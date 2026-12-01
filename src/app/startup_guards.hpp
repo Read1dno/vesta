@@ -13,7 +13,6 @@ enum class instance_state
     failed,
 };
 
-// Existence, not mutex ownership, is the single-instance contract.
 class single_instance_guard final
 {
 public:
@@ -69,4 +68,4 @@ private:
     bool m_active{};
 };
 
-} // namespace app
+}

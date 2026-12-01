@@ -16,8 +16,6 @@
 namespace simulation
 {
 
-// Doors and breakables (vents, boards, glass) with live collision, from the map geometry's scan of the whole entity
-// list. The general entity catalogue only covers the first slots, where map props mostly are not.
 struct interactive_entity
 {
     std::uintptr_t entity{};
@@ -151,7 +149,6 @@ public:
     };
 
     void parse(std::stop_token stop = {});
-    // Why the last build_from_map_file returned false (journaled as the code of map.geometry.file_failed).
     enum class file_failure : std::uint8_t
     {
         none,
@@ -267,16 +264,14 @@ private:
     std::uint64_t m_entity_state_hash{};
     std::uint64_t m_world_render_revision{};
     std::uint64_t m_entity_render_revision{};
-    // Created by the first entity refresh; a shared_ptr so that only map_collision.cpp needs the complete type.
     struct entity_sources;
     std::shared_ptr<entity_sources> m_entity_sources;
 };
 
-// The collision world of the current map, shared by every consumer.
 inline collision_world& collision()
 {
     static collision_world value{};
     return value;
 }
 
-} // namespace simulation
+}

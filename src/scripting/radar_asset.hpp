@@ -24,4 +24,4 @@ struct overview
 [[nodiscard]] overview export_overview(const std::string& map_name, const std::filesystem::path& output_directory,
                                        const std::string& output_stem);
 
-} // namespace scripting::radar_asset
+}

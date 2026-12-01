@@ -40,9 +40,6 @@ struct snapshot_record
     bool walking{}, on_ground{};
     float current_time{}, wat{}, last_shot_time{};
     foundation::vec3 eye{}, view{}, velocity{};
-    // penalty, turning, move, air, strafe, move_factor, max_speed[2], move_base[2],
-    // jump_initial, jump_apex, walking, grounded, next_ratio, postpone_fraction,
-    // accuracy_view_pitch, accuracy_view_yaw, speed, velocity_length.
     std::array<float, 20> accuracy_terms{};
 };
 struct plan_record
@@ -66,7 +63,6 @@ struct cycle_record
     int terminal_clip{};
     int input_backend{};
     bool terminal_reloading{}, same_bucket{}, same_punch{}, input_ok{}, input_proxy{}, pre_cock{};
-    // min_damage, hitbox_parts, seed_mode, reaction_ms, predictive, wall_policy, lethal_only, activation_key.
     std::array<float, 8> policy{};
 };
 struct capsule_record
@@ -117,7 +113,6 @@ private:
 void initialize();
 bool enabled() noexcept;
 void shutdown() noexcept;
-// Calling producer thread only; failed enqueue retains counts for a later retry.
 [[nodiscard]] bool flush_decisions() noexcept;
 void expired(int observed_tick);
 void weapon_snapshot(int selected_tick, int simulation_tick, int tick_base, int ping, float inaccuracy, float spread,
@@ -158,4 +153,4 @@ inline void input(std::uintptr_t, std::uintptr_t, int, int, foundation::vec3, fo
 }
 inline void consumed(std::uintptr_t, int, int) {}
 #endif
-} // namespace simulation::shot_trace
+}

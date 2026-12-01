@@ -104,4 +104,4 @@ std::optional<foundation::vec3> read_shot_punch(std::uintptr_t pawn, shot_model:
         return std::nullopt;
     return a + b;
 }
-} // namespace simulation
+}

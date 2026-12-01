@@ -33,7 +33,6 @@ struct ray_sample;
 
 namespace features::aimbot
 {
-// The walk bot's autofire: while set, the trigger bot runs (with its own settings) as if enabled and held.
 inline std::atomic<bool> g_walk_autofire{false};
 
 using simulation::ballistics_t;
@@ -82,13 +81,10 @@ public:
         return m_seed_tick_observed_at;
     }
     [[nodiscard]] bool seed_input_pending() const noexcept { return m_trigger_held; }
-    // When the aimbot last held a target or the trigger (steady_clock ticks, 0 = never). Features that also turn the
-    // view keep their hands off around it.
     [[nodiscard]] std::int64_t view_engaged_ticks() const noexcept
     {
         return m_view_engaged_ticks.load(std::memory_order_acquire);
     }
-    // The pawn the aimbot or the trigger last held (0 = none).
     [[nodiscard]] std::uintptr_t view_engaged_target() const noexcept
     {
         return m_view_engaged_target.load(std::memory_order_acquire);
@@ -146,7 +142,6 @@ private:
     void recoil_control(const config::combat_profile::aimbot& cfg, bool defer_input);
     void flush_recoil_input();
 
-    // Steps of tick(), in the order it runs them.
     void update_revolver_pre_cock(const ballistics_t::context& ctx, const config::combat_profile::triggerbot& cfg);
     void release_finished_press(const ballistics_t::context& ctx, std::chrono::steady_clock::time_point now);
     void observe_shots_fired(std::uintptr_t pawn);
@@ -221,9 +216,7 @@ private:
     [[nodiscard]] static bool possible_seed_match(const seed_shot_plan& plan, const std::pair<bool, bool>& matches);
     [[nodiscard]] static bool safe_seed_match(const seed_shot_plan& plan, const std::pair<bool, bool>& matches);
 
-    // Steps of the seed trigger pipeline, in the order seed_tick runs them (aimbot_seed.cpp).
 
-    // The local player a candidate shot is fired from: weapon state, eye and velocity at one seed tick.
     struct seed_shooter
     {
         const ballistics_t::context& weapon;
@@ -231,20 +224,15 @@ private:
         foundation::vec3 velocity{};
         int tick{};
     };
-    // Releases whichever input holds the seed shot (primary, secondary or the F24 proxy key) and forgets the press.
     void end_seed_press();
-    // A shot the game consumed since the previous poll ends the held press and confirms the phase receipt.
     void observe_consumed_shot(std::uintptr_t pawn, int seed_tick, int shots_fired,
                                std::chrono::steady_clock::time_point now, bool tracing);
-    // Matches the server's shot time with the submitted press to learn the network delivery window.
     void update_network_receipt(std::uintptr_t controller, std::chrono::steady_clock::time_point now);
-    // Whether one predicted shot (every pellet of it) hits the target under the trigger's damage policy.
     [[nodiscard]] static bool seed_sample_hits(ballistics_t& ballistics, const config::combat_profile::triggerbot& cfg,
                                                const std::vector<game::player_snapshot>& candidates,
                                                const seed_shooter& shooter, std::uintptr_t target_pawn,
                                                int required_hitbox, const seed_shot_sample& sample,
                                                simulation::shot_trace::ray_sample* traced_ray);
-    // seed_sample_hits for the current and next tick candidates the plan needs.
     [[nodiscard]] static std::pair<bool, bool> seed_plan_hits(ballistics_t& ballistics,
                                                               const config::combat_profile::triggerbot& cfg,
                                                               const std::vector<game::player_snapshot>& candidates,
@@ -256,7 +244,6 @@ private:
         std::uintptr_t pawn{};
         int hitbox{-1};
     };
-    // Restricted mode only fires at the hitbox the unspread ray already crosses first.
     [[nodiscard]] static std::optional<restricted_target>
     find_restricted_target(ballistics_t& ballistics, const config::combat_profile::triggerbot& cfg,
                            const std::vector<game::player_snapshot>& players, const foundation::vec3& eye,
@@ -289,7 +276,6 @@ private:
     float m_aim_degrees_candidate{};
     int m_aim_degrees_confirmations{};
 
-    // Humanization state: each approach to a target gets its own parameters.
     std::uintptr_t m_aim_pawn{};
     std::shared_ptr<const std::vector<game::player_snapshot>> m_aim_selection_world{};
     target m_aim_selection_target{};
@@ -300,24 +286,22 @@ private:
     std::chrono::steady_clock::time_point m_aim_last_call{};
     std::chrono::steady_clock::time_point m_aim_last_seen{};
     std::chrono::steady_clock::time_point m_aim_reaction_until{};
-    float m_aim_ramp{};        // hand acceleration 0..1
-    float m_aim_flick_speed{}; // deg/s of the current large turn
-    // The current flick: a planned hand movement over the angle the target was away when it started.
+    float m_aim_ramp{};
+    float m_aim_flick_speed{};
     bool m_flick_active{};
-    float m_flick_progress{};    // 0..1 of its duration
-    float m_flick_duration{};    // s
-    float m_flick_bias{};        // where the hand lands: below 0 short of the target, above past it
-    float m_aim_initial_dist{};  // angular distance when the target was acquired
-    float m_aim_curve{};         // arc magnitude and side
-    float m_aim_overshoot{1.0f}; // overshoot multiplier
+    float m_flick_progress{};
+    float m_flick_duration{};
+    float m_flick_bias{};
+    float m_aim_initial_dist{};
+    float m_aim_curve{};
+    float m_aim_overshoot{1.0f};
     float m_aim_wander_phase{};
     float m_aim_wander_freq{};
     float m_aim_tracking_lag{};
-    // Recoil-sync state: compensation lags behind recoil and never matches it exactly.
     foundation::vec3 m_rcs_raw{};
     foundation::vec3 m_rcs_target{};
-    foundation::vec3 m_rcs_velocity{}; // continuous compensation velocity
-    float m_rcs_gain{1.0f};            // under/over-compensation for the current burst
+    foundation::vec3 m_rcs_velocity{};
+    float m_rcs_gain{1.0f};
     float m_rcs_response_scale{1.0f};
     float m_rcs_phase{};
     float m_rcs_freq{2.5f};
@@ -332,7 +316,7 @@ private:
     float m_rcs_last_shot_time{-1.0f};
     int m_rcs_burst_shots{};
     int m_rcs_input_step{24};
-    bool m_rcs_active{false}; // a burst is in progress (recoil accumulated)
+    bool m_rcs_active{false};
     std::uint64_t m_combat_sequence{};
 
     foundation::vec3 m_aim_previous_relative_velocity{};
@@ -358,7 +342,6 @@ private:
     std::chrono::steady_clock::time_point m_trigger_fire_time{};
     std::chrono::steady_clock::time_point m_trigger_cooldown_until{};
     diagnostics::rate_gate m_trigger_note{std::chrono::milliseconds(250)};
-    // Each worker that reads user commands keeps its own ring search state.
     command_ring_reader m_recoil_commands{};
     command_ring_reader m_seed_commands{};
 
@@ -506,4 +489,4 @@ inline aimbot_t& aim()
     return value;
 }
 
-} // namespace features::aimbot
+}

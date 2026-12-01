@@ -42,4 +42,4 @@ template<class Reader>
         return false;
     return true;
 }
-} // namespace simulation::native_velocity
+}

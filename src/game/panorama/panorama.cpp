@@ -18,7 +18,7 @@ namespace
 [[nodiscard]] std::uintptr_t decode_class_symbol_table(const platform::windows::process_session& process,
                                                        const std::uintptr_t method, panel_class_storage& storage);
 [[nodiscard]] std::string panorama_symbol_text(const runtime& runtime, const std::uint16_t symbol);
-} // namespace
+}
 
 HWND active_root_window()
 {
@@ -89,7 +89,6 @@ panel_class_storage decode_class_storage(const std::span<const std::uint8_t> cod
             continue;
         const auto count = data - 8;
         bool before{}, after{};
-        // Match both bounds of the serializer's uint16 class-vector loop.
         for (auto at = index > 128 ? index - 128 : 0; at < index; ++at)
             before |= compare(at, 0x39, count);
         for (auto at = index + 7; at < std::min(code.size(), index + 512); ++at)
@@ -133,8 +132,6 @@ std::uintptr_t decode_class_symbol_table(const platform::windows::process_sessio
     return 0;
 }
 
-// Class names are interned once per game session and never change: each symbol is read from the game once. Without
-// this every visibility check re-read every class name of every ancestor, thousands of reads per check.
 std::string read_symbol_text(const runtime& runtime, std::uint16_t symbol);
 
 std::string panorama_symbol_text(const runtime& runtime, const std::uint16_t symbol)
@@ -183,7 +180,7 @@ std::string read_symbol_text(const runtime& runtime, const std::uint16_t symbol)
     return process.load_text(pool_base + (packed & mask), 64);
 }
 
-} // namespace
+}
 
 bool panel_has_class(const std::uintptr_t panel, const runtime& runtime, const std::string_view expected)
 {
@@ -194,7 +191,6 @@ bool panel_has_class(const std::uintptr_t panel, const runtime& runtime, const s
         return true;
     if (count == 0)
         return false;
-    // Unresolved CSS state must not turn a hidden panel into a click target.
     if (count > 64 || !process.copy(panel + runtime.class_storage.data, &data, sizeof(data)) ||
         !game::is_user_pointer(data) || !runtime.class_symbol_table)
         return true;
@@ -251,9 +247,6 @@ const runtime& resolver::get()
     const auto valid_panel_method = process.load<std::uintptr_t>(engine_table + 32 * sizeof(std::uintptr_t));
     runtime.registry_offset = decode_registry_offset(process, valid_panel_method);
 
-    // Journal which resolver stages worked (only when the picture changes): bit0 panorama.dll, bit1 client.dll,
-    // bit2 CUIPanel vtable, bit3 CButton vtable, bit4 class symbol table, bit5 class storage, bit6 panorama
-    // interface object, bit7 engine pointer, bit8 registry offset in range.
     {
         const auto stages = (panorama_module ? 1u : 0u) | (client_module ? 2u : 0u) |
                             (runtime.ui_panel_vtable ? 4u : 0u) | (runtime.button_vtable ? 8u : 0u) |
@@ -281,14 +274,9 @@ const runtime& resolver::get()
     return runtime;
 }
 
-// Why a panel has no usable geometry, as journaled with autoaccept.blocked: 1 no layout probe for a panel,
-// 2 visibility bit clear, 3 "hidden" class, 4 position not finite, 5 no root layout (the ancestor depth is in bits
-// 8 and up); 6 size too small, with the button width in bits 16-27, its height in bits 4-15 and the root width's
-// high bits in 0-3. 0 means the panel is not the accept button or the window has no client area.
 
 namespace
 {
-// The position property set on the panel itself (id read from the actual-offset getter): value {x, unit, y, unit}.
 struct position_property
 {
     bool found{};
@@ -351,7 +339,7 @@ geometry_failure failure_at(const std::uint32_t reason, const int depth)
 {
     return reason | (static_cast<std::uint32_t>(depth) << 8);
 }
-} // namespace
+}
 
 std::expected<geometry, geometry_failure> inspect_geometry(const runtime& runtime, const std::uintptr_t panel)
 {
@@ -374,8 +362,6 @@ std::expected<geometry, geometry_failure> inspect_geometry(const runtime& runtim
         const auto visibility = process.load<std::uint8_t>(current + layout.visible);
         if ((visibility & 0x08) == 0)
             return std::unexpected(failure_at(2, depth));
-        // Hidden by a class: the generic one, the popups' one, and the main menu's tab and content switching (those
-        // keep the visibility flag and move or fade the panel instead).
         for (const auto* hiding : {"hidden", "Hidden", "mainmenu-content--hidden", "mainmenu-content--offscreen"})
             if (panel_has_class(current, runtime, hiding))
                 return std::unexpected(failure_at(3, depth));
@@ -386,7 +372,6 @@ std::expected<geometry, geometry_failure> inspect_geometry(const runtime& runtim
         const auto height = process.load<float>(current + layout.height);
         if (!std::isfinite(x) || !std::isfinite(y) || std::abs(x) > 30000.0f || std::abs(y) > 30000.0f)
             return std::unexpected(failure_at(4, depth));
-        // A collapsed container hides everything in it.
         if (!(width > 0.5f) || !(height > 0.5f))
             return std::unexpected(failure_at(7, depth));
         if (current == panel)
@@ -398,8 +383,6 @@ std::expected<geometry, geometry_failure> inspect_geometry(const runtime& runtim
         root = current;
         root_layout = layout;
         const auto parent = process.load<std::uintptr_t>(current + 0x18);
-        // The game's own actual offset (vtable 0x380/0x388): the stored offset plus the position property the layout
-        // writes on the panel (flowing children get their place there); a percentage is of the parent's content size.
         if (const auto position = inline_position(current); position.found)
         {
             auto px = position.x;
@@ -553,7 +536,6 @@ bool catalog::step(const runtime& runtime)
         const auto generation = static_cast<std::uint32_t>(entry.generation);
         if (m_slot_panel[slot] != entry.panel || m_slot_generation[slot] != generation)
         {
-            // A new or reused slot: read the panel once and remember whether it is one of the watched ids.
             m_slot_panel[slot] = entry.panel;
             m_slot_generation[slot] = generation;
             m_slot_match[slot] = -1;
@@ -606,4 +588,4 @@ std::uintptr_t catalog::visible(const runtime& runtime, const std::string_view i
     }
     return 0;
 }
-} // namespace game::panorama
+}

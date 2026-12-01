@@ -54,4 +54,4 @@ inline float accuracy_from_snapshot(ballistics_t::inaccuracy_debug_data& dbg)
     return result.total;
 }
 
-} // namespace simulation::detail
+}

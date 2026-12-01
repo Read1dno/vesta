@@ -10,9 +10,6 @@ namespace game
 {
 namespace
 {
-// Where the runtime class name hangs off an entity: entity + identity -> CEntityIdentity, identity + 8 ->
-// class info, class info + name (optionally through one more pointer at +8) -> "C_..." string. Builds differ in
-// which offsets hold, so every combination is tried once and the working one is remembered.
 struct class_chain
 {
     std::uint32_t identity_offset;
@@ -34,7 +31,6 @@ constexpr std::array<class_chain, 8> k_class_chains{{
 constexpr std::uintptr_t k_class_info_offset = 0x8;
 constexpr std::uintptr_t k_binding_name_offset = 0x8;
 constexpr std::size_t k_class_name_capacity = 64;
-// One cached entity in eight has its class identity re-validated per refresh.
 constexpr std::uint32_t k_validation_period = 8;
 
 [[nodiscard]] bool is_valid_class_name(const std::string_view name) noexcept
@@ -44,7 +40,7 @@ constexpr std::uint32_t k_validation_period = 8;
                name, [](const char c)
                { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; });
 }
-} // namespace
+}
 
 void entity_directory::refresh()
 {
@@ -54,12 +50,9 @@ void entity_directory::refresh()
 
     const auto& process = m_services->process;
     std::array<std::uintptr_t, k_scanned_chunks> chunks{};
-    // Never publish an empty directory assembled from a failed header read.
     if (!process.copy(list + entity_list::chunk_table_offset, chunks.data(), sizeof(chunks)))
         return;
 
-    // Read every active chunk (one call per 56 KiB chunk) before touching the class cache, so a failed read
-    // leaves both the published directory and the cache as they were.
     for (std::size_t chunk = 0; chunk < k_scanned_chunks; ++chunk)
     {
         auto& buffer = m_chunk_buffers[chunk];
@@ -106,8 +99,6 @@ void entity_directory::refresh()
                     continue;
                 }
 
-                // Entity slots and allocations are reused between rounds; a pointer match alone does not mean this
-                // is still an instance of the same class.
                 const auto [identity_8, identity_10] = foundation::read_pair<std::uintptr_t, std::uintptr_t, 8>(
                     entity + 0x8,
                     [&process](auto address, auto* out, auto size) { return process.copy(address, out, size); });
@@ -122,7 +113,6 @@ void entity_directory::refresh()
                 m_class_cache.erase(it);
             }
 
-            // A failed read is transient: retry next refresh instead of caching the entity as unknown.
             const auto resolved = resolve_class(entity);
             if (!resolved)
                 continue;
@@ -133,7 +123,6 @@ void entity_directory::refresh()
         }
     }
 
-    // Forget entities as soon as they disappear so stale class identities never survive a round change.
     std::erase_if(m_class_cache, [](const auto& item) { return !item.second.seen; });
 
     m_entities.store(std::make_shared<const std::vector<cached>>(std::move(fresh)), std::memory_order_release);
@@ -235,6 +224,8 @@ entity_directory::type entity_directory::classify(std::uint32_t schema_id) noexc
     {
         case "CCSPlayerController"_id:
             return type::player;
+        case "C_CSGameRulesProxy"_id:
+            return type::game_rules;
 
         case "C_PlantedC4"_id:
         case "C_AK47"_id:
@@ -300,4 +291,4 @@ entity_directory::type entity_directory::classify(std::uint32_t schema_id) noexc
     }
 }
 
-} // namespace game
+}

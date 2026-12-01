@@ -14,10 +14,6 @@
 #include <imgui_internal.h>
 #include <d3d11.h>
 
-// The ESP editor beside the Visuals > Players page: a preview of the player model with every enabled ESP element drawn
-// over it. Text elements and bars can be dragged, scaled with the mouse wheel and configured from a popup; bars snap
-// to the four sides of the box. With GPU effects on the model is the live chams preview and the overlays follow its
-// projected bones and hitboxes; otherwise a stock image with fixed bone positions stands in.
 
 namespace ui
 {
@@ -40,7 +36,6 @@ struct preview_hitbox_geometry
     float radius{};
 };
 
-// Bone positions and hitbox capsules of the stock preview image, normalized to the image size.
 constexpr std::array<int, 19> k_preview_skeleton_bones{1,  2,  3,  4,  6,  7,  9,  10, 11, 13,
                                                        14, 15, 17, 18, 19, 20, 21, 22, 23};
 
@@ -93,10 +88,8 @@ constexpr std::array<preview_hitbox_geometry, 21> k_preview_hitboxes{{
     {23, {0.490f, 0.255f}, {0.490f, 0.195f}, 18.0f},
 }};
 
-// Shown until a match has resolved an agent model.
 constexpr std::string_view k_fallback_model{"agents/models/ctm_sas/ctm_sas.vmdl_c"};
 
-// One frame of the preview: where the model image sits and the player box the ESP elements are laid out against.
 struct preview_stage
 {
     ImDrawList* draw{};
@@ -105,7 +98,6 @@ struct preview_stage
     ImVec2 image_min{};
     ImVec2 unit_min{};
     ImVec2 unit_max{};
-    // The chams preview rendered the model this frame, so bones and hitboxes come from its projection.
     bool live_model{};
     game::hitbox_catalog::set live_hitboxes{};
 
@@ -149,7 +141,6 @@ struct preview_fonts
     return {resolve_font(fonts.menu_regular_12), resolve_font(fonts.menu_semibold_13), resolve_font(fonts.weapons_15)};
 }
 
-// Opens the editor quickly and closes it a little faster; returns the eased reveal, or 0 once fully closed.
 [[nodiscard]] float advance_reveal(float& animation, const bool requested)
 {
     const auto delta_time = std::min(ImGui::GetIO().DeltaTime, 1.0f / 30.0f);
@@ -174,8 +165,6 @@ void draw_panel_frame(ImDrawList* draw, const ImVec2 panel_min, const ImVec2 pan
                        render::localization::tr("ESP EDITOR"));
 }
 
-// Renders the agent last seen in a match through the chams preview, with the configured chams material; null when GPU
-// effects are off or the game archive is not available.
 [[nodiscard]] ID3D11ShaderResourceView* render_live_model()
 {
     if (!ui::bound_overlay().gpu_effects_enabled())
@@ -247,8 +236,6 @@ void draw_box(const preview_stage& stage, const player_profile::box& box)
     }
 }
 
-// The hitboxes of the model the preview draws, from its own file, so the capsules and the head circle sit on that model
-// (also in the main menu, before any match). The hitboxes last seen in a match only when the file has none.
 [[nodiscard]] game::hitbox_catalog::set preview_hitboxes()
 {
     game::hitbox_catalog::set result{};
@@ -268,7 +255,6 @@ void draw_box(const preview_stage& stage, const player_profile::box& box)
     return result.count > 0 ? result : game::hitbox_data().snapshot();
 }
 
-// Screen positions of the skeleton bones: projected from the live model where possible, the stock layout otherwise.
 [[nodiscard]] std::array<ImVec2, k_preview_bone_count> skeleton_points(const preview_stage& stage)
 {
     std::array<ImVec2, k_preview_bone_count> points{};
@@ -285,7 +271,6 @@ void draw_box(const preview_stage& stage, const player_profile::box& box)
     return points;
 }
 
-// On-screen radius of a sphere of `radius` around `center`, measured perpendicular to `axis` and the view direction.
 [[nodiscard]] float projected_radius(const foundation::vec3& center, const foundation::vec3& axis, const float radius,
                                      const float center_x, const float center_y)
 {
@@ -346,8 +331,6 @@ struct capsule
     float radius{};
 };
 
-// The capsule of one bone's hitbox on screen. With a live model only its real hitboxes count (no capsule when the bone
-// has none or it does not project); otherwise the stock layout.
 [[nodiscard]] capsule hitbox_capsule(const preview_stage& stage, const int bone)
 {
     if (stage.live_model && stage.live_hitboxes.count > 0)
@@ -400,7 +383,6 @@ void draw_threat_hitboxes(const preview_stage& stage, const player_profile::thre
         }
     };
 
-    // Same layer order as the in-game threat highlights: head, body, then limbs.
     draw_group(features::visuals::player_t::threat_head_bones, threat.head_hitbox, threat.head_color);
     draw_group(features::visuals::player_t::threat_body_bones, threat.body_hitbox, threat.body_color);
     draw_group(features::visuals::player_t::threat_limb_bones, threat.limb_hitbox, threat.limb_color);
@@ -417,8 +399,6 @@ void draw_skeleton(const preview_stage& stage, const std::array<ImVec2, k_previe
 void draw_head_circle(const preview_stage& stage, const std::array<ImVec2, k_preview_bone_count>& points,
                       const player_profile::head_circle& head_circle)
 {
-    // The stock picture's head; on the live model the circle is the in-game one: around the centre of the head
-    // hitbox with its radius, both projected through the preview camera.
     auto center = points[k_head_bone];
     auto radius = 19.5f;
     if (stage.live_model)
@@ -440,7 +420,6 @@ void draw_head_circle(const preview_stage& stage, const std::array<ImVec2, k_pre
         }
         else if (preview.bone_position(k_head_bone, center_world) && preview.project(center_world, x, y))
         {
-            // No hitbox data at all: a head-sized circle on the head bone rather than the stock picture's size.
             constexpr auto k_head_radius = 4.5f;
             center = stage.image_min + ImVec2{x, y};
             radius = projected_radius(center_world, foundation::vec3{}, k_head_radius, x, y);
@@ -475,7 +454,6 @@ struct screen_rect
     ImVec2 max{};
 };
 
-// Text centered on `center` with a one-pixel black outline, as the in-game ESP draws it.
 screen_rect draw_outlined_text(ImDrawList* draw, const std::string_view text, const preview_font& font,
                                const float size, const ImVec2 center, const ImU32 color)
 {
@@ -494,7 +472,6 @@ screen_rect draw_outlined_text(ImDrawList* draw, const std::string_view text, co
 
 constexpr int k_no_dock = -1;
 
-// The four dock positions around the box, indexed like the bars' position_type (left, top, bottom, right).
 [[nodiscard]] std::array<ImVec2, 4> dock_points(const preview_stage& stage)
 {
     const auto center = (stage.unit_min + stage.unit_max) * 0.5f;
@@ -502,7 +479,6 @@ constexpr int k_no_dock = -1;
             ImVec2{center.x, stage.unit_max.y + 12.0f}, ImVec2{stage.unit_max.x + 12.0f, center.y}};
 }
 
-// Shows the dock points while dragging and returns the one the element was dropped on, or k_no_dock.
 [[nodiscard]] int track_docking(const preview_stage& stage, const bool dragging)
 {
     const auto points = dock_points(stage);
@@ -538,8 +514,6 @@ constexpr int k_no_dock = -1;
     return ImGui::IsItemDeactivated() ? target : k_no_dock;
 }
 
-// Makes one drawn element editable: keeps it inside the stage, drags it, scales it with the wheel and opens its
-// settings popup. Returns the dock point it was dropped on (only when docking is allowed), or k_no_dock.
 int edit_element(const preview_stage& stage, const int id, player_profile::layout_element& element,
                  const screen_rect bounds, const bool allow_docking, const int settings_rows, callback_ref settings)
 {
@@ -641,7 +615,6 @@ void edit_weapon(const preview_stage& stage, const preview_fonts& fonts, player_
                                packed(to_imvec(weapon.ammo.enabled ? weapon.ammo.empty_color : weapon.icon_color)));
         if (weapon.ammo.enabled)
         {
-            // Two thirds of the magazine left: the right part of the icon in the full color.
             constexpr auto preview_ammo_fraction = 20.0f / 30.0f;
             const auto split_x =
                 icon_bounds.min.x + (icon_bounds.max.x - icon_bounds.min.x) * (1.0f - preview_ammo_fraction);
@@ -661,8 +634,6 @@ void edit_weapon(const preview_stage& stage, const preview_fonts& fonts, player_
                  [&] { player_weapon_settings_rows(player.m_weapon); });
 }
 
-// Draws a health or armor bar at `fraction` fill with the configured gradient and segments; returns its bounds
-// including the outline.
 template<typename Bar>
 screen_rect draw_bar(const preview_stage& stage, const Bar& bar, const player_profile::layout_element& layout,
                      const float fraction)
@@ -740,7 +711,6 @@ void edit_info_flags(const preview_stage& stage, const preview_fonts& fonts, pla
         std::string_view text;
         const player_profile::info_flags::style* style{};
     };
-    // Example values, top to bottom in the in-game order. Kit and flashed are weapon-font glyphs.
     const std::array samples{sample{flag::money, "$4200", &info.money_style},
                              sample{flag::armor, "100 HK", &info.armor_style},
                              sample{flag::scoped, "ZOOM", &info.scoped_style},
@@ -776,7 +746,6 @@ void edit_info_flags(const preview_stage& stage, const preview_fonts& fonts, pla
                      k_info_flag_settings_rows, [&] { player_info_flag_settings_rows(player.m_info_flags); });
 }
 
-// Dragging on the model (not on an element) turns the live preview around its vertical axis.
 void orbit_model(bool& orbiting, const preview_stage& stage)
 {
     const auto& io = ImGui::GetIO();
@@ -794,7 +763,7 @@ void orbit_model(bool& orbiting, const preview_stage& stage)
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     }
 }
-} // namespace
+}
 
 void menu_t::draw_visual_editor()
 {
@@ -821,8 +790,6 @@ void menu_t::draw_visual_editor()
     auto* draw = ImGui::GetWindowDrawList();
     draw_panel_frame(draw, panel_min, panel_min + k_panel_size, reveal);
 
-    // The model and the player box sit centered in the stage; the composition spans from slightly above the image top
-    // to the feet.
     preview_stage stage{
         .draw = draw, .min = panel_min + ImVec2{16.0f, 54.0f}, .max = panel_min + ImVec2{304.0f, 634.0f}};
     constexpr auto composition_top = -16.0f;
@@ -871,4 +838,4 @@ void menu_t::draw_visual_editor()
     ImGui::End();
     ImGui::PopStyleVar(3);
 }
-} // namespace ui
+}

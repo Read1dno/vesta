@@ -62,4 +62,4 @@ inline bool accuracy(const accuracy_input& p, accuracy_result& out) noexcept
     out.total = std::min(1.0f, out.strafe + (p.penalty + out.movement + out.air) + p.turning);
     return std::isfinite(out.total) && out.total >= 0;
 }
-} // namespace simulation::shot_model
+}

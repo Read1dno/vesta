@@ -89,7 +89,6 @@ namespace
     return 0;
 }
 
-// Keys offered by the in-game guide; the file may still contain any name parse_key_name understands.
 constexpr std::array<lifecycle_key_choice, 21> choices{{
     {VK_INSERT, "INSERT"},   {VK_DELETE, "DELETE"}, {VK_HOME, "HOME"},   {VK_END, "END"},
     {VK_PRIOR, "PGUP"},      {VK_NEXT, "PGDN"},     {VK_PAUSE, "PAUSE"}, {VK_SCROLL, "SCROLLLOCK"},
@@ -200,14 +199,13 @@ struct live_keys
     }
 };
 
-// Loaded on first use, then updated by set_lifecycle_keys. Reads never take a lock.
 [[nodiscard]] live_keys& keys_state()
 {
     static live_keys state{load_keys()};
     return state;
 }
 
-} // namespace
+}
 
 lifecycle_key_bindings lifecycle_keys()
 {
@@ -239,7 +237,6 @@ key_change_result set_lifecycle_keys(const std::uint16_t menu, const std::uint16
     auto& state = keys_state();
     state.menu.store(menu, std::memory_order_relaxed);
     state.exit.store(exit, std::memory_order_relaxed);
-    // The new keys already work; a failed write only means they are not remembered next time.
     return save_keys(hotkeys_path(), {menu, exit}) ? key_change_result::saved : key_change_result::write_failed;
 }
 
@@ -249,4 +246,4 @@ bool is_lifecycle_key(const std::uint16_t virtual_key)
     return virtual_key == VK_ESCAPE || virtual_key == keys.menu || virtual_key == keys.exit;
 }
 
-} // namespace config
+}

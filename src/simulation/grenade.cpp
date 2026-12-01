@@ -162,4 +162,4 @@ grenade_path grenade_trajectory_engine::predict(const foundation::vec3& origin,
     return path;
 }
 
-} // namespace simulation
+}

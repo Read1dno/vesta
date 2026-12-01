@@ -36,7 +36,6 @@ bool game::address_catalog::initialize(const memory_services& services)
     global_vars = resolve("dwGlobalVars", "48 89 15 ? ? ? ? 48 89 42");
     view_matrix = resolve("dwViewMatrix", "48 8D 0D ? ? ? ? 48 C1 E0 06");
 
-    // Vesta-specific Panorama state has no upstream dumper entry and is optional.
     if (const auto match = process.scan_code_signature(client, "48 89 05 ? ? ? ? E8 ? ? ? ? 48 85 DB"))
     {
         const auto target = process.decode_rip(match);

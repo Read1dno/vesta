@@ -114,4 +114,4 @@ std::uint32_t sha1_first_word(std::span<const std::byte> message) noexcept
     return std::byteswap(0x67452301u + a);
 }
 
-} // namespace foundation
+}

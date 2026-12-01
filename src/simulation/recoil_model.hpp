@@ -32,7 +32,7 @@ public:
             return false;
         const int index = static_cast<int>(position);
         const int needed = std::min(index + 1, 128);
-        constexpr float decay = 0.9394130628f; // exp(-0.0625), native 1/128 s step.
+        constexpr float decay = 0.9394130628f;
         while (m_count <= needed)
         {
             const int n = m_count;
@@ -109,4 +109,4 @@ private:
     std::array<vec3, 129> m_values{};
     int m_count{};
 };
-} // namespace simulation::shot_model
+}

@@ -8,7 +8,6 @@
 
 namespace simulation
 {
-// Which configurable body part (config::combat_profile::aim_part) a hitbox belongs to.
 [[nodiscard]] inline int aim_part_of(const game::hitbox_catalog::entry& hitbox, const int hitgroup) noexcept
 {
     using part = config::combat_profile::aim_part;
@@ -42,4 +41,4 @@ namespace simulation
     hitbox.index = hitbox_index;
     return aim_part_of(hitbox, hitgroup);
 }
-} // namespace simulation
+}

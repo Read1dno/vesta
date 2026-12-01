@@ -20,4 +20,4 @@ inline constexpr std::uint32_t pass_bullets_layer = 1u << 13;
     }
     return pass_bullets_layer;
 }
-} // namespace simulation::collision_detail
+}

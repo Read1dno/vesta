@@ -31,7 +31,6 @@ inline float quantize(float angle) noexcept
 {
     if (!std::isfinite(angle))
         return std::numeric_limits<float>::quiet_NaN();
-    // The native fast path preserves +180, unlike unconditional wrapping.
     if (angle < -180.0f || angle > 180.0f)
         angle = std::clamp(angle - std::floor(angle * 0.0027777778f + 0.5f) * 360.0f, -180.0f, 180.0f);
     return std::floor(angle * 2.0f) * 0.5f;
@@ -49,7 +48,6 @@ inline std::uint32_t seed(const vec3& shot_angles, int tick) noexcept
 }
 inline vec3 angles(const vec3& view, const vec3& punch) noexcept
 {
-    // BacktrackLocalPlayer adds punch before both the SHA and AngleVectors.
     return view + punch;
 }
 inline bool same_direction(const vec3& a, const vec3& b, float tolerance = 0.002f) noexcept
@@ -57,4 +55,4 @@ inline bool same_direction(const vec3& a, const vec3& b, float tolerance = 0.002
     return finite(a) && finite(b) && std::abs(a.x - b.x) <= tolerance &&
            std::abs(std::remainder(a.y - b.y, 360.0f)) <= tolerance && std::abs(a.z - b.z) <= tolerance;
 }
-} // namespace simulation::shot_model
+}

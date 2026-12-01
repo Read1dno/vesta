@@ -12,8 +12,6 @@ namespace
 {
 constexpr UINT k_gate_changed_message = WM_APP + 0x321;
 
-// Rejected input is reported at most once per interval; it usually repeats every frame while it lasts
-// (secure desktop, UAC prompt, another integrity level in the foreground).
 diagnostics::rate_gate g_rejected_input_report{std::chrono::seconds{5}};
 
 void report_rejected_input(const char* kind) noexcept
@@ -27,7 +25,7 @@ void report_rejected_input(const char* kind) noexcept
 {
     return (static_cast<std::uint32_t>(value) & static_cast<std::uint32_t>(flag)) != 0;
 }
-} // namespace
+}
 
 input_gateway::~input_gateway()
 {
@@ -37,7 +35,7 @@ input_gateway::~input_gateway()
 namespace
 {
 std::atomic<input_gateway*> g_bound_input{};
-} // namespace
+}
 
 void bind_input(input_gateway& gateway) noexcept
 {
@@ -237,7 +235,6 @@ bool input_gateway::keys(std::span<const key_transition> transitions) const noex
         if (!injected)
         {
             report_rejected_input("keyboard");
-            // Release a partially accepted batch so no failed tap leaves a key held.
             for (std::size_t i = 0; i < count; ++i)
             {
                 if (!transitions[i].pressed)
@@ -327,11 +324,6 @@ void input_gateway::apply_movement_gate(const std::array<bool, 256>& desired) no
         }
         else if (was)
         {
-            // Resume a still-held physical binding after synthetic counter movement
-            // is gone; the swallowed down transition cannot otherwise reach the game.
-            // Only when the hook was live: while it was not installed yet the game saw the real
-            // transitions and the stored state is stale, so a resume would press a key the user
-            // has already released and leave it stuck (Shift after an auto-released grenade).
             const auto physical = m_movement_physical_down[key].exchange(false, std::memory_order_acq_rel);
             if (physical && m_gate_hook_ready.load(std::memory_order_acquire))
                 this->key(key, true);
@@ -466,4 +458,4 @@ void input_gateway::stop_key_gate() noexcept
     s_gate_owner.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
 }
 
-} // namespace platform::windows
+}

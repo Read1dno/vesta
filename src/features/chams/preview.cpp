@@ -177,8 +177,6 @@ constexpr const char* k_preview_shader = R"(
 void build_view_projection(const foundation::vec3& eye, const foundation::vec3& target, float fov_radians, float aspect,
                            float near_z, float far_z, float out[4][4])
 {
-    // Right-handed look-at, then a D3D-style [0,1] depth projection, in the
-    // same row-major convention game::view uses: clip = M * (world, 1).
     auto forward = target - eye;
     const auto forward_len = forward.length();
     if (forward_len > 1e-6f)
@@ -196,7 +194,6 @@ void build_view_projection(const foundation::vec3& eye, const foundation::vec3& 
     const auto w = h / aspect;
     const auto q = far_z / (far_z - near_z);
 
-    // View rows dotted with (world - eye), then scaled into clip space.
     const float view[3][3]{{right.x, right.y, right.z}, {up.x, up.y, up.z}, {forward.x, forward.y, forward.z}};
 
     const float t[3]{-(view[0][0] * eye.x + view[0][1] * eye.y + view[0][2] * eye.z),
@@ -217,7 +214,7 @@ void build_view_projection(const foundation::vec3& eye, const foundation::vec3& 
     out[3][3] = t[2];
 }
 
-} // namespace
+}
 
 bool preview::initialize(ID3D11Device* device, ID3D11DeviceContext* context)
 {
@@ -293,7 +290,7 @@ bool preview::create_shaders()
         return false;
     }
 
-    cb.ByteWidth = sizeof(float) * 16 * 128; // matches g_Bones[128]
+    cb.ByteWidth = sizeof(float) * 16 * 128;
     if (FAILED(m_device->CreateBuffer(&cb, nullptr, &m_cb_bones)))
     {
         return false;
@@ -316,8 +313,6 @@ bool preview::create_states()
 
     D3D11_RASTERIZER_DESC rs{};
     rs.FillMode = D3D11_FILL_SOLID;
-    // Winding order was never established for these meshes, and the shader
-    // flips normals toward the viewer, so both faces render correctly.
     rs.CullMode = D3D11_CULL_NONE;
     rs.DepthClipEnable = TRUE;
     if (FAILED(m_device->CreateRasterizerState(&rs, &m_rasterizer)))
@@ -470,8 +465,6 @@ ID3D11ShaderResourceView* preview::get_texture(assets::vpk_archive& vpk, const s
         return it->second.srv;
     }
 
-    // Cache the failure too -- a missing texture must not re-read the VPK
-    // every single frame.
     gpu_texture entry{};
     const auto data = load_texture(vpk, path);
 
@@ -494,7 +487,7 @@ ID3D11ShaderResourceView* preview::get_texture(assets::vpk_archive& vpk, const s
             const auto blocks_x = std::max<std::uint32_t>(1, (w + 3) / 4);
 
             subresources[level].pSysMem = data.mips[level].data();
-            subresources[level].SysMemPitch = data.block_size != 0 ? blocks_x * data.block_size // one row of 4x4 blocks
+            subresources[level].SysMemPitch = data.block_size != 0 ? blocks_x * data.block_size
                                                                    : w * 4;
         }
 
@@ -563,8 +556,6 @@ const preview::gpu_mesh* preview::get_mesh(const std::string& model_path, const 
 
 void preview::update_camera(const skinned_mesh& mesh, std::uint32_t width, std::uint32_t height)
 {
-    // Frame the model from its own bounds rather than a hardcoded distance, so
-    // any agent fills the viewport the same way.
     foundation::vec3 mins{1e9f, 1e9f, 1e9f};
     foundation::vec3 maxs{-1e9f, -1e9f, -1e9f};
     for (const auto& v : mesh.vertices)
@@ -579,7 +570,7 @@ void preview::update_camera(const skinned_mesh& mesh, std::uint32_t width, std::
 
     const foundation::vec3 center{(mins.x + maxs.x) * 0.5f, (mins.y + maxs.y) * 0.5f, (mins.z + maxs.z) * 0.5f};
 
-    constexpr auto k_box_top = 0.035f; // matches unit_min/unit_max in the editor
+    constexpr auto k_box_top = 0.035f;
     constexpr auto k_box_bottom = 0.828f;
     constexpr auto k_box_fill = k_box_bottom - k_box_top;
     constexpr auto k_box_center = (k_box_top + k_box_bottom) * 0.5f;
@@ -590,17 +581,11 @@ void preview::update_camera(const skinned_mesh& mesh, std::uint32_t width, std::
     const auto aspect = static_cast<float>(width) / static_cast<float>(std::max<std::uint32_t>(height, 1));
     const auto tan_half = std::tan(vertical_fov * 0.5f);
 
-    // At distance d the visible half-height is d * tan(fov/2); solving for the
-    // model covering k_box_fill of the viewport gives the distance directly.
     const auto distance = half_height / (k_box_fill * tan_half);
 
-    // The box is not vertically centred in the viewport, so the camera looks
-    // slightly below the model's centre to line the two up.
     const auto ndc_center = 1.0f - 2.0f * k_box_center;
     const foundation::vec3 target{center.x, center.y, center.z - ndc_center * distance * tan_half};
 
-    // Camera stays level with that target: the figure is upright and only
-    // spins about the vertical axis, so there is no pitch to apply.
     m_eye = foundation::vec3{target.x + distance * std::cos(m_yaw), target.y + distance * std::sin(m_yaw), target.z};
 
     build_view_projection(m_eye, target, vertical_fov, aspect, std::max(distance * 0.02f, 1.0f),
@@ -617,8 +602,6 @@ void preview::ensure_idle_clip(assets::vpk_archive& vpk, const std::string& mode
         m_idle_clip = load_nm_clip(vpk, "animation/anims/ui_anims/main_menu/ct/ct_main_menu_famas_idle.vnmclip");
     }
 
-    // The mapping is by bone name, so it only has to be rebuilt when the
-    // previewed model changes.
     if (m_idle_mapped_model != model_path)
     {
         m_idle_mapped_model = model_path;
@@ -640,8 +623,6 @@ bool preview::bone_position(std::uint32_t bone, foundation::vec3& out) const
         return false;
     }
 
-    // Prefer the animated transform so overlays track the pose; inverting
-    // inverse_bind recovers the bind pose when nothing is playing.
     const auto m = bone < m_bone_world.size() ? m_bone_world[bone] : m_mesh->bones[bone].inverse_bind.inverse_rigid();
     out = foundation::vec3{m.m[0][3], m.m[1][3], m.m[2][3]};
     return true;
@@ -671,7 +652,6 @@ bool preview::bone_direction(std::uint32_t bone, const foundation::vec3& model_s
     const auto& to_bone = m_mesh->bones[bone].inverse_bind;
     const auto from_bone = bone < m_bone_world.size() ? m_bone_world[bone] : to_bone.inverse_rigid();
 
-    // Rotation only -- translation columns are deliberately not applied.
     const float local[3]{
         to_bone.m[0][0] * model_space.x + to_bone.m[0][1] * model_space.y + to_bone.m[0][2] * model_space.z,
         to_bone.m[1][0] * model_space.x + to_bone.m[1][1] * model_space.y + to_bone.m[1][2] * model_space.z,
@@ -748,7 +728,6 @@ ID3D11ShaderResourceView* preview::render(assets::vpk_archive& vpk, const std::s
     }
     else
     {
-        // No clip: fall back to the bind pose rather than inventing motion.
         m_skin_matrices.assign(mesh.bones.size(), bone_matrix::identity());
         m_bone_world.clear();
     }
@@ -773,8 +752,6 @@ ID3D11ShaderResourceView* preview::render(assets::vpk_archive& vpk, const std::s
         m_context->Unmap(m_cb_bones, 0);
     }
 
-    // This runs while ImGui is still recording, so the overlay's own render
-    // target and viewport must be back in place before returning.
     ID3D11RenderTargetView* saved_rtv{};
     ID3D11DepthStencilView* saved_dsv{};
     m_context->OMGetRenderTargets(1, &saved_rtv, &saved_dsv);
@@ -782,14 +759,10 @@ ID3D11ShaderResourceView* preview::render(assets::vpk_archive& vpk, const std::s
     D3D11_VIEWPORT saved_viewport{};
     m_context->RSGetViewports(&saved_viewport_count, &saved_viewport);
 
-    // When antialiasing is on, render into the multisampled targets and resolve
-    // into m_color_texture at the end; otherwise draw straight into it.
     const bool use_msaa = config::visual_settings.m_chams.antialiasing && m_msaa_samples > 1;
     ID3D11RenderTargetView* const active_rtv = use_msaa ? m_msaa_rtv : m_rtv;
     ID3D11DepthStencilView* const active_dsv = use_msaa ? m_msaa_dsv : m_dsv;
 
-    // Fully transparent: the editor composites this over its own panel, so an
-    // opaque clear showed up as a second container box inside the editor.
     constexpr float clear[4]{0.0f, 0.0f, 0.0f, 0.0f};
     m_context->ClearRenderTargetView(active_rtv, clear);
     m_context->ClearDepthStencilView(active_dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
@@ -817,7 +790,6 @@ ID3D11ShaderResourceView* preview::render(assets::vpk_archive& vpk, const std::s
     m_context->IASetVertexBuffers(0, 1, &gpu->vertex_buffer, &stride, &offset);
     m_context->IASetIndexBuffer(gpu->index_buffer, DXGI_FORMAT_R32_UINT, 0);
 
-    // One draw per material range: each carries its own texture set.
     for (const auto& dc : mesh.draw_calls)
     {
         const auto& material = get_material(vpk, dc.material);
@@ -847,8 +819,6 @@ ID3D11ShaderResourceView* preview::render(assets::vpk_archive& vpk, const std::s
                                            material.ambient_occlusion, material.gloss};
         m_context->PSSetShaderResources(0, 5, views);
 
-        // A draw call whose albedo never resolved would sample black and hide
-        // the model; skip it rather than paint a silhouette.
         if (material.color && !chams_material)
         {
             m_context->DrawIndexed(dc.index_count, dc.index_offset, 0);
@@ -862,7 +832,6 @@ ID3D11ShaderResourceView* preview::render(assets::vpk_archive& vpk, const std::s
 
     if (use_msaa)
     {
-        // Resolve the multisampled colour into the SRV texture the editor samples.
         m_context->OMSetRenderTargets(0, nullptr, nullptr);
         m_context->ResolveSubresource(m_color_texture, 0, m_msaa_color, 0, DXGI_FORMAT_R8G8B8A8_UNORM);
     }
@@ -924,4 +893,4 @@ void preview::shutdown()
     m_ready = false;
 }
 
-} // namespace features::chams
+}

@@ -63,7 +63,6 @@ void menu_t::reset_content_animation()
 
 void menu_t::poll_hotkey()
 {
-    // A fresh installation shows the guide by itself, without the menu; it waits for the movement keys like a normal open.
     const bool guide_wanted = config::first_run::pending();
     if (!guide_wanted)
         m_guide_open_pending = false;
@@ -72,7 +71,6 @@ void menu_t::poll_hotkey()
 
     const auto menu_key = config::lifecycle_keys().menu;
     const bool hotkey_is_down = (::GetAsyncKeyState(menu_key) & 0x8000) != 0;
-    // While the guide is up it is modal: the menu key waits until the guide is finished.
     const bool guide_modal = guide_wanted && m_guide_visible.load(std::memory_order_relaxed);
     if (hotkey_is_down && !m_menu_hotkey_was_down && !guide_modal)
     {
@@ -137,7 +135,6 @@ void menu_t::poll_hotkey()
 
 void menu_t::draw()
 {
-    // "Show the guide again" from the open menu: nothing to wait for.
     if (config::first_run::pending() && m_open.load(std::memory_order_acquire) &&
         !m_guide_visible.load(std::memory_order_acquire))
     {
@@ -279,4 +276,4 @@ void menu_t::draw_content()
 
     ImGui::EndChild();
 }
-} // namespace ui
+}

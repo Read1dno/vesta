@@ -25,7 +25,7 @@ namespace
         ::GetWindowThreadProcessId(root, &process_id);
     return process_id != 0 && process_id == game::bound_memory().process.process_id();
 }
-} // namespace
+}
 
 void bhop_t::tick()
 {
@@ -302,4 +302,4 @@ bool bhop_t::will_leave_ground(std::uintptr_t pawn, const foundation::vec3& orig
     return true;
 }
 
-} // namespace features::misc
+}

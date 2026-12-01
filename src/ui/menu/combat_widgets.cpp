@@ -30,10 +30,10 @@ void trigger_timing_row(int& delay, int& randomize, float& outlier_chance, int& 
     settings_popup_row("Shot Timing", 5,
                        [&]
                        {
-                           slider_row("Delay Before", delay, 0, 500, " ms");
+                           slider_row("Delay Before", delay, 0, 1000, " ms");
                            slider_row("Randomize", randomize, 0, 100, " ms");
                            slider_row("Outlier Chance", outlier_chance, 0.0f, 25.0f, "%", 0.5f);
-                           slider_row("Outlier Delay", outlier_delay, 0, 500, " ms");
+                           slider_row("Outlier Delay", outlier_delay, 0, 1000, " ms");
                            slider_row("Delay After", delay_after, 0, 1000, " ms");
                        });
 }
@@ -160,4 +160,4 @@ void rcs_row(config::combat_profile::rcs_settings& rcs)
                      });
 }
 
-} // namespace ui::menu::combat
+}

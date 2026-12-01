@@ -25,6 +25,7 @@ public:
     [[nodiscard]] bool initialize();
     void shutdown();
     void set_capture(bool enabled, HWND foreground);
+    [[nodiscard]] bool take_manual_escape() noexcept { return m_manual_escape.exchange(false); }
     void pump_imgui(int origin_x, int origin_y, bool pump_pointer = true);
     [[nodiscard]] bool capture_ready() const noexcept { return m_hooks_ready.load(std::memory_order_acquire); }
 
@@ -41,6 +42,7 @@ private:
     std::atomic<bool> m_ready{};
     std::atomic<bool> m_hooks_ready{};
     std::atomic<bool> m_capture{};
+    std::atomic<bool> m_manual_escape{};
     std::atomic<HWND> m_capture_foreground{};
     std::array<std::atomic<bool>, 256> m_keys{};
     std::array<std::atomic<bool>, 256> m_key_pressed{};
@@ -54,4 +56,4 @@ private:
     HHOOK m_mouse_hook{};
 };
 
-} // namespace ui
+}

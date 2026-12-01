@@ -2,6 +2,7 @@
 #include <scripting/sandbox.hpp>
 #include <scripting/native_files.hpp>
 #include <scripting/trusted_scripts.hpp>
+#include <scripting/trusted_source.hpp>
 
 #include <bcrypt.h>
 
@@ -16,14 +17,12 @@ extern "C"
 #include <lualib.h>
 }
 
-// Lua reports errors with longjmp: functions called from Lua below keep no C++ object with a destructor alive across
-// a Lua call that can raise. Path work happens in separate functions that return plain buffers.
 
 namespace scripting::sandbox
 {
 namespace
 {
-constexpr std::uintmax_t k_max_script_bytes = 8u << 20;
+constexpr auto k_max_script_bytes = detail::max_script_bytes;
 constexpr std::size_t k_max_module_name = 64;
 constexpr const char* k_loaded_key = "vesta.sandbox.loaded";
 
@@ -45,7 +44,6 @@ constexpr const char* k_loaded_key = "vesta.sandbox.loaded";
     return true;
 }
 
-// `module` is a dotted name such as "lib.util"; the file is <root>/lib/util.lua and must stay inside root.
 [[nodiscard]] bool resolve_module(const char* root_utf8, const char* module, char* out,
                                   const std::size_t out_size) noexcept
 {
@@ -123,7 +121,6 @@ int restricted_require(lua_State* state)
     return 1;
 }
 
-// load(chunk [, chunkname [, mode [, env]]]) with the mode forced to text: precompiled chunks are refused.
 int text_only_load(lua_State* state)
 {
     const int count = lua_gettop(state);
@@ -144,8 +141,6 @@ int text_only_load(lua_State* state)
     return lua_gettop(state);
 }
 
-// setmetatable without finalizers: a __gc metamethod would run Lua code inside any Vesta API call that allocates,
-// re-entering the runtime while it is in the middle of that call.
 int setmetatable_without_finalizers(lua_State* state)
 {
     if (lua_type(state, 2) == LUA_TTABLE)
@@ -167,27 +162,23 @@ void open_library(lua_State* state, const char* name, const lua_CFunction open)
     luaL_requiref(state, name, open, 1);
     lua_pop(state, 1);
 }
-} // namespace
+}
 
-std::string script_digest(const std::filesystem::path& file)
+std::optional<std::string> verified_script_source(const std::filesystem::path& file)
 {
-    std::error_code error{};
-    const auto size = std::filesystem::file_size(file, error);
-    if (error || size == 0 || size > k_max_script_bytes)
-        return {};
-    std::ifstream input(file, std::ios::binary);
-    std::string text(static_cast<std::size_t>(size), '\0');
-    if (!input.read(text.data(), static_cast<std::streamsize>(text.size())))
-        return {};
-    std::erase(text, '\r');
-    std::string digest{};
-    return sha256_hex(text, digest) ? digest : std::string{};
+    auto source = detail::read_script_snapshot(file);
+    if (!source)
+        return std::nullopt;
+    std::erase(*source, '\r');
+    std::string digest;
+    if (!sha256_hex(*source, digest) || std::ranges::find(trusted::k_sha256, digest) == trusted::k_sha256.end())
+        return std::nullopt;
+    return source;
 }
 
 bool trusted(const std::filesystem::path& file)
 {
-    const auto digest = script_digest(file);
-    return !digest.empty() && std::ranges::find(trusted::k_sha256, digest) != trusted::k_sha256.end();
+    return verified_script_source(file).has_value();
 }
 
 void open_restricted(lua_State* state, const std::filesystem::path& script_folder,
@@ -200,7 +191,6 @@ void open_restricted(lua_State* state, const std::filesystem::path& script_folde
     open_library(state, LUA_MATHLIBNAME, luaopen_math);
     open_library(state, LUA_UTF8LIBNAME, luaopen_utf8);
 
-    // Base: no file loaders, text-only load.
     lua_pushnil(state);
     lua_setglobal(state, "dofile");
     lua_pushnil(state);
@@ -212,13 +202,11 @@ void open_restricted(lua_State* state, const std::filesystem::path& script_folde
     lua_pushcclosure(state, setmetatable_without_finalizers, 1);
     lua_setglobal(state, "setmetatable");
 
-    // string.dump would hand out bytecode.
     lua_getglobal(state, LUA_STRLIBNAME);
     lua_pushnil(state);
     lua_setfield(state, -2, "dump");
     lua_pop(state, 1);
 
-    // os: time only.
     luaL_requiref(state, "vesta.full_os", luaopen_os, 0);
     lua_createtable(state, 0, 4);
     for (const char* name : {"clock", "time", "date", "difftime"})
@@ -229,8 +217,6 @@ void open_restricted(lua_State* state, const std::filesystem::path& script_folde
     lua_setglobal(state, LUA_OSLIBNAME);
     lua_pop(state, 1);
 
-    // The restricted require keeps its own table of loaded modules; without the package library the standard one is
-    // out of a script's reach.
     lua_newtable(state);
     lua_setfield(state, LUA_REGISTRYINDEX, k_loaded_key);
     for (const auto* folder : {&script_folder, &modules_folder})
@@ -241,4 +227,4 @@ void open_restricted(lua_State* state, const std::filesystem::path& script_folde
     lua_pushcclosure(state, restricted_require, 2);
     lua_setglobal(state, "require");
 }
-} // namespace scripting::sandbox
+}

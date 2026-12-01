@@ -6,8 +6,6 @@
 
 namespace foundation
 {
-// Owns a Win32 kernel handle and closes it once. Both null and INVALID_HANDLE_VALUE mean "no handle", since
-// Win32 APIs report failure with either.
 class unique_handle final
 {
 public:
@@ -47,4 +45,4 @@ public:
 private:
     HANDLE m_handle{};
 };
-} // namespace foundation
+}

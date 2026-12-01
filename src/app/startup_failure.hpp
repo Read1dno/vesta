@@ -6,8 +6,6 @@
 
 namespace app
 {
-// Fatal startup failures that end the process before any window exists. Each one
-// tells the user what happened and what to do next; details go to the journal.
 enum class startup_failure : std::uint8_t
 {
     game_connection,
@@ -23,7 +21,6 @@ struct failure_text
     std::wstring_view what, action;
 };
 
-// Shown in a message box before any window exists, so it stays in English: short and explicit.
 [[nodiscard]] constexpr failure_text describe(startup_failure failure) noexcept
 {
     switch (failure)
@@ -46,4 +43,4 @@ struct failure_text
     }
     return {};
 }
-} // namespace app
+}

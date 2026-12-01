@@ -14,7 +14,6 @@ std::filesystem::path extended_path(const std::filesystem::path& path)
     const auto& name = normalized.native();
     if (name.starts_with(L"\\\\?\\"))
         return normalized;
-    // Only filesystem drive/UNC names are converted, never device namespaces.
     if (name.starts_with(L"\\\\.\\"))
         return normalized;
     if (name.size() >= 3 && name[1] == L':' && name[2] == L'\\')
@@ -54,8 +53,6 @@ resolved_locations resolve_current_user() noexcept
     resolved_locations result;
     try
     {
-        // Data is temporary by design and lives in %TEMP%\vesta. The TEMP parent may legitimately be
-        // redirected: normalize that system-provided parent, not arbitrary entries in the data itself.
         std::error_code error;
         const auto temporary = std::filesystem::temp_directory_path(error);
         if (error)
@@ -77,4 +74,4 @@ resolved_locations resolve_current_user() noexcept
     }
     return result;
 }
-} // namespace platform::windows::data_storage
+}

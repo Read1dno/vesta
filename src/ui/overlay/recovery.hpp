@@ -27,4 +27,4 @@ private:
     int m_delay_ms{250};
 };
 
-} // namespace ui
+}

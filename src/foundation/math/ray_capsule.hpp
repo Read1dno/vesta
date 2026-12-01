@@ -9,7 +9,6 @@
 namespace foundation
 {
 
-// Returns the first nonnegative ray parameter, including zero for an inside origin.
 [[nodiscard]] inline bool ray_capsule_entry(const vec3& origin, const vec3& ray, const vec3& start, const vec3& end,
                                             float radius, float& distance) noexcept
 {
@@ -72,4 +71,4 @@ namespace foundation
     return true;
 }
 
-} // namespace foundation
+}

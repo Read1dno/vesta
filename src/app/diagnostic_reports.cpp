@@ -22,8 +22,6 @@ namespace app
 {
 namespace
 {
-// A report runs against the live game like the product does: attach, find the modules, read the schema and the
-// globals, and bind the memory adapters. Each step's outcome is part of the report rather than a reason to stop.
 [[nodiscard]] game::attach_status attach_for_report()
 {
     auto& context = app::context();
@@ -37,7 +35,6 @@ namespace
     return status;
 }
 
-// Signature probes, the radar layout, the jump binding, console variables and a live spread sample.
 int compatibility_report(std::ostream& out, const game::attach_status& attached)
 {
     out << std::unitbuf;
@@ -122,7 +119,7 @@ int compatibility_report(std::ostream& out, const game::attach_status& attached)
     out << "result=" << (ok ? "PASS" : "FAIL") << '\n';
     return ok ? 0 : 2;
 }
-} // namespace
+}
 
 std::optional<int> run_diagnostic_report(const int argc, char** argv)
 {
@@ -145,4 +142,4 @@ std::optional<int> run_diagnostic_report(const int argc, char** argv)
         return 3;
     return write(out, attach_for_report());
 }
-} // namespace app
+}

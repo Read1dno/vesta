@@ -9,7 +9,6 @@ namespace
 {
 constexpr auto k_nan = std::numeric_limits<float>::quiet_NaN();
 
-// Shot trace records (Debug builds with tracing enabled).
 void trace_snapshot(simulation::shot_trace::snapshot_record& out, const ballistics_t::context& ctx)
 {
     out.weapon = ctx.weapon;
@@ -92,7 +91,7 @@ template<typename plan_t>
     }
     return result;
 }
-} // namespace
+}
 
 void aimbot_t::reset_seed()
 {
@@ -372,6 +371,10 @@ void aimbot_t::seed_tick(ballistics_t& seed_shared)
         end_seed_press();
     }
 
+    const auto requested = runtime_config()->combat.get(game::local_player().weapon_type()).triggerbot;
+    m_seed_reaction.observe(requested.enabled && requested.seed_type != config::combat_profile::seed_mode::none &&
+                            config::combat_profile::activation_active(requested.activation_mode, requested.key), now);
+
     trace.reason = trace_reason::collision;
     if (!simulation::collision().valid())
     {
@@ -388,18 +391,6 @@ void aimbot_t::seed_tick(ballistics_t& seed_shared)
         }
         return;
     }
-    const auto configured_key = runtime_config()->combat.global.triggerbot_key;
-    const auto configured_key_down = config::combat_profile::activation_active(
-        runtime_config()->combat.global.triggerbot_activation_mode, configured_key);
-    m_seed_reaction.observe(configured_key_down, now);
-    if (!configured_key_down && !m_trigger_held)
-    {
-        m_seed_targets.clear();
-        m_seed_player_buffer.clear();
-        features::misc::auto_stop().cancel_request(features::misc::auto_stop_source::seed_trigger);
-        return;
-    }
-
     trace.reason = trace_reason::snapshot;
     const auto controller =
         game::bound_memory().process.load<std::uintptr_t>(game::bound_addresses().local_player_controller);
@@ -842,7 +833,6 @@ void aimbot_t::seed_tick(ballistics_t& seed_shared)
         return;
     }
 
-    // A stable seed bucket does not imply an unchanged continuous ray direction.
     const auto angle_delta = terminal_angles - final_plan->source_angles;
     if (std::abs(angle_delta.x) > 0.0001f || std::abs(angle_delta.y) > 0.0001f)
     {
@@ -927,8 +917,6 @@ void aimbot_t::seed_tick(ballistics_t& seed_shared)
     }
     else
     {
-        // If pre-cock already owns LMB this is a transfer of ownership, not a
-        // second click. Otherwise start the accurate primary charge now.
         if (m_revolver_pre_cock_down)
         {
             press_delivered = true;
@@ -953,8 +941,6 @@ void aimbot_t::seed_tick(ballistics_t& seed_shared)
     }
     if (!press_delivered)
     {
-        // Do not create synthetic ownership for an input event Windows did not
-        // accept.  The next poll can safely retry the same still-valid seed.
         m_seed_held_proxy = false;
         return;
     }
@@ -983,7 +969,6 @@ void aimbot_t::seed_tick(ballistics_t& seed_shared)
     m_seed_phase_receipt = {};
     if (previous_shot_time_valid)
     {
-        // This marker predates input; a post-input read can already contain this shot.
         m_seed_phase_receipt = {
             final_ctx.weapon,      final_tick,   static_cast<int>(micros(submitted_at - m_seed_phase_tick_at).count()),
             previous_shot_time,    submitted_at, false,
@@ -1013,4 +998,4 @@ void aimbot_t::seed_tick(ballistics_t& seed_shared)
 }
 
 
-} // namespace features::aimbot
+}

@@ -342,10 +342,10 @@ void settings_popup(ImVec2 anchor_min, ImVec2 anchor_max, int rows, callback_ref
     ImGui::PopStyleColor();
 }
 
-void settings_popup_row(const char* label, int rows, callback_ref callback)
+void settings_popup_row(const char* label, int rows, callback_ref callback, const char* glyph)
 {
     constexpr auto options_width = 28.0f;
-    begin_row(label, options_width);
+    begin_row(label, options_width, glyph);
     ImGui::InvisibleButton("##settings_options", {options_width, 24.0f});
     const auto options_min = ImGui::GetItemRectMin();
     const auto options_max = ImGui::GetItemRectMax();
@@ -429,4 +429,4 @@ void visual_editor_settings_popup(int rows, callback_ref callback)
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor();
 }
-} // namespace ui::menu::detail
+}

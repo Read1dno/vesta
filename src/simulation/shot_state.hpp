@@ -10,4 +10,4 @@ namespace simulation
 [[nodiscard]] int read_seed_tick(std::uintptr_t controller, std::uintptr_t pawn);
 
 [[nodiscard]] std::optional<foundation::vec3> read_shot_punch(std::uintptr_t pawn, shot_model::shot_time target);
-} // namespace simulation
+}

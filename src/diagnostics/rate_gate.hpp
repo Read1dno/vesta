@@ -6,8 +6,6 @@
 
 namespace diagnostics
 {
-// Lets a journal note through at most once per interval, for notes raised from loops that run many times a second.
-// Thread-safe: concurrent callers race for the same slot and only one of them wins it.
 class rate_gate
 {
 public:
@@ -33,4 +31,4 @@ private:
     std::chrono::milliseconds m_interval;
     std::atomic<std::chrono::steady_clock::rep> m_last{k_never};
 };
-} // namespace diagnostics
+}

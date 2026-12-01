@@ -130,4 +130,4 @@ sweep_aabb_triangle(const foundation::vec3& origin, const foundation::vec3& dire
         .distance = distance, .center = center, .point = closest_point_on_triangle(center, a, b, c), .normal = normal};
 }
 
-} // namespace simulation::geometry
+}

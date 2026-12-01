@@ -19,7 +19,7 @@ namespace
 {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
-} // namespace
+}
 
 namespace features::misc
 {
@@ -29,7 +29,7 @@ void auto_stop_t::request_stop(const auto_stop_source source, const std::chrono:
 {
     const auto runtime_settings = config::get_runtime_snapshot();
     if (!runtime_settings->general.m_auto_stop.enabled ||
-        source == auto_stop_source::seed_trigger) // the seeded trigger fires on its own seed, not on a stop
+        source == auto_stop_source::seed_trigger)
     {
         cancel_request(source);
         return;
@@ -42,8 +42,6 @@ void auto_stop_t::request_stop(const auto_stop_source source, const std::chrono:
     request.required_shoot_speed =
         std::clamp(std::isfinite(required_shoot_speed) ? required_shoot_speed : 5.0f, 0.0f, 150.0f);
     request.active = true;
-    // Refreshing the same combat decision must not restart braking. Revision only
-    // changes on a new ownership edge, cancellation or a completed shot.
     if (!was_active)
     {
         ++request.revision;
@@ -87,8 +85,6 @@ bool auto_stop_t::ready_to_fire(const auto_stop_source source) const
         required_speed = request.required_shoot_speed;
     }
 
-    // Why a wanted shot is held back is journaled (at most 4 times a second) so a stuck stop can be read afterwards:
-    // code = reason << 24 | current speed (u/s) << 8 | speed it waits for.
     const auto note = [this](const std::uint32_t reason, const float speed, const float wanted)
     {
         if (!m_wait_note.allow())
@@ -113,8 +109,6 @@ bool auto_stop_t::ready_to_fire(const auto_stop_source source) const
         note(2, 0.0f, 0.0f);
         return false;
     }
-    // Auto Stop cannot affect airborne movement. Legit checks decide separately
-    // whether the shot itself is allowed; never deadlock an otherwise valid shot.
     if ((flags & 1u) == 0u)
         return true;
     foundation::vec3 velocity{};
@@ -149,8 +143,6 @@ auto_stop_t::movement_set auto_stop_t::movement_bindings() const
     return set;
 }
 
-// The keys that push against the current velocity, relative to the view. A key is chosen only while the
-// player is fast enough for one tick of acceleration not to overshoot: the last part is friction's work.
 std::vector<std::uint16_t> auto_stop_t::counter_keys(const foundation::vec3& velocity, const movement_set& set) const
 {
     const auto speed = velocity.length_2d();
@@ -192,8 +184,6 @@ void auto_stop_t::engage(const foundation::vec3& velocity, const float)
     if (set.all.empty())
         return;
 
-    // Take the movement keys away from the player for as long as the stop is wanted: otherwise a held key
-    // accelerates again the moment the counter key lets go and the stop becomes a slowdown.
     if (!m_active || m_gated_keys != set.all)
     {
         platform::windows::bound_input().set_movement_gate(platform::windows::input_gateway::gate_owner::auto_stop,
@@ -224,7 +214,6 @@ void auto_stop_t::release()
     if (!m_active && m_synthetic_keys.empty() && m_gated_keys.empty())
         return;
 
-    // Release exactly what Auto Stop pressed, then give the movement keys back to the player.
     for (const auto key : m_synthetic_keys)
         (void)platform::windows::bound_input().key(key, false);
     m_synthetic_keys.clear();
@@ -253,8 +242,6 @@ void auto_stop_t::tick()
     const auto runtime_settings = config::get_runtime_snapshot();
     if (!runtime_settings->general.m_auto_stop.enabled)
     {
-        // Do the synchronized cleanup once on the enabled->disabled edge. The
-        // 1 kHz movement worker otherwise acquired two mutexes on every idle tick.
         if (m_enabled_last_tick)
         {
             m_enabled_last_tick = false;
@@ -296,7 +283,6 @@ void auto_stop_t::tick()
         {
             if (!request.active)
                 continue;
-            // The stop starts the moment a shot is wanted and runs to zero.
             request.braking = true;
             const auto completion_speed = std::min(request.required_shoot_speed,
                                                    std::max(runtime_settings->general.m_auto_stop.stop_speed, 0.5f));
@@ -312,8 +298,6 @@ void auto_stop_t::tick()
     }
     engage(velocity, stop_speed);
     {
-        // While braking, journal how it is going (4 times a second at most): reason 5, speed, whether the key
-        // gate is live, how many counter keys are held and how many movement keys are gated.
         if (m_brake_note.allow(now))
         {
             std::uint32_t held{}, gated{};
@@ -332,4 +316,4 @@ void auto_stop_t::tick()
     }
 }
 
-} // namespace features::misc
+}

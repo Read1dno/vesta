@@ -69,7 +69,6 @@ struct phase_observation
     std::uint64_t epoch{};
 };
 
-// A rollback changes the clock epoch, not ownership of an already submitted input.
 [[nodiscard]] inline bool observe_phase(int tick, std::chrono::steady_clock::time_point observed_at, int& previous_tick,
                                         std::chrono::steady_clock::time_point& boundary,
                                         std::chrono::steady_clock::time_point& sampled_at,
@@ -123,7 +122,6 @@ struct phase_observation
         observation.rewinding = true;
         return invalidate();
     }
-    // Returning through already observed prediction ticks is not a new boundary.
     if (observation.rewinding && tick <= observation.high_water)
     {
         boundary = {};
@@ -206,7 +204,6 @@ struct network_phase_window
         return within_delivery_deadline(age) && age.count() >= minimum_us && age.count() <= maximum_us;
     }
 
-    // Feedback is the observed client shot tick, never an additional ray condition.
     constexpr void observe(int phase_us, int actual_minus_selected) noexcept
     {
         if (!within_delivery_deadline(std::chrono::microseconds(phase_us)) || actual_minus_selected < -1 ||
@@ -251,7 +248,6 @@ struct network_phase_window
     }
 };
 
-// Network phase is gated at input delivery; both punch fractions remain in S+1.
 [[nodiscard]] constexpr bool fresh_network_decision(std::chrono::microseconds evaluation_age,
                                                     std::chrono::microseconds terminal_age,
                                                     std::chrono::microseconds prepared_phase,
@@ -263,4 +259,4 @@ struct network_phase_window
            window.contains(delivery_phase);
 }
 
-} // namespace simulation::seed_timing
+}

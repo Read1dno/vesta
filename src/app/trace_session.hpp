@@ -9,4 +9,4 @@ void shutdown() noexcept;
 inline void initialize() {}
 inline void shutdown() noexcept {}
 #endif
-} // namespace app::trace_session
+}

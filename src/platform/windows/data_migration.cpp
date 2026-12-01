@@ -10,8 +10,6 @@ namespace platform::windows::data_storage
 namespace
 {
 constexpr std::string_view marker_text = "vesta-data-migration=1\n";
-// Lua projects and caches are shallow; the bound keeps recursion and stack use
-// independent of hostile or corrupted trees. Deeper trees fail before publish.
 constexpr unsigned maximum_tree_depth = 32;
 class migration final
 {
@@ -33,8 +31,6 @@ public:
     {
         if (!validate_destination())
             return m_result;
-        // The committed marker is the only authority for an already migrated
-        // destination. No legacy metadata/resolver/lock is needed on this path.
         const auto marker = inspect_marker();
         if (marker != marker_state::missing)
         {
@@ -55,12 +51,9 @@ public:
         }
         if (!regular(gate.get(), migration_stage::lock))
             return m_result;
-        // Another preparer may have published the marker since the first read.
         if (inspect_marker() != marker_state::missing)
             return m_result;
         const auto marker_path = m_target.root / L".migration-v1.complete";
-        // One reserved same-volume staging file, protected by the exclusive gate.
-        // A previous interrupted staging file is validated before reuse.
         m_pending = m_target.root / L".migration-v1.pending";
         if (!copy_file(m_source / L"hotkeys.cfg", m_target.configs / L"hotkeys.cfg"))
             return m_result;
@@ -166,7 +159,6 @@ private:
         }
         return no_reparse(m_target.root);
     }
-    // Complete, absent and invalid/unreadable markers are distinct states.
     marker_state inspect_marker()
     {
         const auto marker = m_target.root / L".migration-v1.complete";
@@ -249,8 +241,6 @@ private:
             fail(migration_stage::validate_paths, static_cast<DWORD>(error.value()));
             return false;
         }
-        // Equal roots mean the new typed folders live inside the old data directory (%TEMP%\vesta): the old
-        // files are imported in place. Any other overlap could copy a tree into itself and is refused.
         m_in_place = inside(destination, legacy) && inside(legacy, destination);
         if (!m_in_place && (inside(destination, legacy) || inside(legacy, destination)))
         {
@@ -329,8 +319,6 @@ private:
             if (cancelled())
                 return false;
             const auto filename = it->path().filename();
-            // Only concrete pending names written by the existing product are
-            // temporary. Arbitrary Lua/user files ending in .tmp remain data.
             const bool config_pending = from == m_source / L"config_cache" && filename == L"current.cfg.tmp";
             const bool lua_pending = lua && ((from == m_source / L"lua" && filename == L"runtime.json.tmp") ||
                                              (inside(from, m_source / L"lua/data") && filename == L"store.json.tmp"));
@@ -408,8 +396,6 @@ private:
             fail(migration_stage::publish, ::GetLastError());
             return false;
         }
-        // An existing destination needs no access to the old file contents.
-        // Only missing destinations acquire an immutable read of the source.
         foundation::unique_handle source(
             ::CreateFileW(from.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                           FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
@@ -484,7 +470,6 @@ private:
         }
         if (cancelled())
             return false;
-        // No REPLACE_EXISTING: even a concurrent destination writer wins.
         if (!::MoveFileExW(m_pending.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH))
         {
             const auto error = ::GetLastError();
@@ -546,7 +531,7 @@ private:
     std::stop_token m_stop;
     migration_result m_result;
 };
-} // namespace
+}
 migration_result prepare(const locations& destination, std::stop_token stop) noexcept
 {
     try
@@ -570,4 +555,4 @@ migration_result migrate(const locations& destination, const std::filesystem::pa
         return {migration_stage::copy, ERROR_NOT_ENOUGH_MEMORY};
     }
 }
-} // namespace platform::windows::data_storage
+}

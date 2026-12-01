@@ -64,8 +64,6 @@ point_buffer build_aim_points(const game::skeleton_reader::data::bone& bone, con
         out.points[out.count++] = end;
     }
 
-    // Lateral spread perpendicular to the capsule axis, so points cover the sides
-    // of the hull (a shoulder/temple edge), not just its length.
     auto axis = end - start;
     if (settings.sides && axis.length_sqr() > 0.0001f)
     {
@@ -181,4 +179,4 @@ float selection_fov(const config::combat_profile::aimbot& cfg, const foundation:
     return distance_fov(cfg, (target - eye).length());
 }
 
-} // namespace features::aimbot
+}

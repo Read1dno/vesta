@@ -30,4 +30,4 @@ private:
     unsigned m_attempts{};
 };
 
-} // namespace ui
+}

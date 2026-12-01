@@ -49,4 +49,4 @@ template<class Down>
         bindings, [&input](std::uint16_t key)
         { return key == VK_LBUTTON && input.injected_primary_down() ? false : input.physical_key_down(key); });
 }
-} // namespace game
+}

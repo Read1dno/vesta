@@ -53,7 +53,7 @@ void draw_square_marker(render::draw::draw_list& output, const foundation::vec2&
     output.add_rect_filled(center.x - half, center.y - half, size, size, color);
 }
 
-} // namespace
+}
 
 void grenade_prediction_t::reset()
 {
@@ -442,4 +442,4 @@ void grenade_prediction_t::draw_path(render::draw::draw_list& draw_list, const g
     }
 }
 
-} // namespace features::visuals
+}

@@ -74,4 +74,4 @@ bool damped_value::settled() const noexcept
     return std::abs(m_target - m_value) < 0.001f && std::abs(m_velocity) < 0.001f;
 }
 
-} // namespace foundation
+}

@@ -19,4 +19,4 @@ template<class Evaluate>
     const bool next = use_next && ((use_current && identical) || evaluate(true));
     return {current, next};
 }
-} // namespace simulation::seed_evaluation
+}

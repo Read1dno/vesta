@@ -316,35 +316,33 @@ static void append_shape_triangles(std::uintptr_t shape_body, std::uintptr_t hul
         decode_mesh_body(shape_body, surface_table, output, stop);
 }
 
-// Layout of the physics world as the client holds it (all offsets in bytes).
 namespace world_layout
 {
-constexpr std::uintptr_t inner_world = 0x30;   // CPhysicsWorld -> inner world
-constexpr std::uintptr_t body_array = 0x110;   // inner world -> body array
-constexpr std::uintptr_t body_count = 0x268;   // body array -> int32 body count
-constexpr std::uintptr_t body_stride = 88;     // one body in the array
-constexpr std::uintptr_t body_bvh_root = 0x00; // int32, -1 for a body with a single shape
+constexpr std::uintptr_t inner_world = 0x30;
+constexpr std::uintptr_t body_array = 0x110;
+constexpr std::uintptr_t body_count = 0x268;
+constexpr std::uintptr_t body_stride = 88;
+constexpr std::uintptr_t body_bvh_root = 0x00;
 constexpr std::uintptr_t body_node_count_a = 0x08;
 constexpr std::uintptr_t body_node_count_b = 0x10;
-constexpr std::uintptr_t body_bvh_nodes = 0x18; // outer BVH nodes
+constexpr std::uintptr_t body_bvh_nodes = 0x18;
 constexpr std::uintptr_t body_simulation_type = 0x40;
 constexpr std::uintptr_t body_single_shape = 0x28;
-constexpr std::size_t node_left = 12;    // int32 child, -1 on a leaf
-constexpr std::size_t node_right = 28;   // int32 child
-constexpr std::size_t node_shape = 0x28; // shape pointer of a leaf
+constexpr std::size_t node_left = 12;
+constexpr std::size_t node_right = 28;
+constexpr std::size_t node_shape = 0x28;
 constexpr std::uint32_t max_outer_nodes = 0x100000;
 constexpr std::int32_t max_bodies = 1'000'000;
-} // namespace world_layout
+}
 
 struct physics_world
 {
-    std::uintptr_t holder{}; // client .data object whose first field is the world
+    std::uintptr_t holder{};
     std::uintptr_t world{};
     std::uintptr_t body_array{};
     std::int32_t body_count{};
 };
 
-// Finds the client's physics world through the instruction that loads it next to a known call site.
 [[nodiscard]] std::optional<physics_world> locate_physics_world()
 {
     const auto& memory = game::bound_memory();
@@ -363,7 +361,6 @@ struct physics_world
         memory.log.warning("[bvh] world anchor window unreadable");
         return std::nullopt;
     }
-    // mov rcx, [rip+disp32] == 48 8B 0D; the nearest one before the call wins.
     std::uintptr_t world_global{};
     for (int i = static_cast<int>(window_size) - 7; i >= 0; --i)
     {
@@ -379,8 +376,6 @@ struct physics_world
         return std::nullopt;
     }
 
-    // Double indirection: the static slot holds a pointer to a holder object
-    // (itself in client.dll .data), whose first field is the actual heap world.
     physics_world result{};
     result.holder = memory.process.load<std::uintptr_t>(world_global);
     if (!result.holder)
@@ -397,8 +392,6 @@ struct physics_world
     return result;
 }
 
-// Reads where the bodies live; separate from locate_physics_world so the surface table can be read in between, as
-// before (it is optional and must not abort parsing).
 [[nodiscard]] bool locate_bodies(physics_world& world)
 {
     const auto& memory = game::bound_memory();
@@ -423,8 +416,6 @@ struct physics_world
     return true;
 }
 
-// Shape pointers at the leaves of a body's outer BVH, each once; nullopt when the nodes cannot be read or do not form
-// a tree.
 [[nodiscard]] std::optional<std::vector<std::uintptr_t>> body_leaf_shapes(const std::uintptr_t body,
                                                                           const std::int32_t root,
                                                                           const std::uintptr_t nodes,
@@ -478,7 +469,7 @@ struct physics_world
     return leaves;
 }
 
-} // namespace detail
+}
 
 std::uintptr_t collision_world::surface_manager() const
 {
@@ -598,8 +589,6 @@ void collision_world::parse(const std::stop_token stop)
     auto world = detail::locate_physics_world();
     if (!world)
         return;
-    // Surface table is optional: without it triangles still trace, they just get
-    // default penetration values -- so a broken signature must not abort parsing.
     if (stop.stop_requested())
         return;
     const auto global_table = read_surface_table();
@@ -619,7 +608,6 @@ void collision_world::parse(const std::stop_token stop)
     fresh.reserve(16384);
     std::int32_t bodies_with_nodes{};
     std::int32_t bodies_unreadable{};
-    // Simulation types of the bodies seen; logged when nothing was extracted, to re-derive a drifted layout.
     std::unordered_map<std::uint32_t, std::int32_t> simulation_types{};
     for (std::int32_t body_index = 0; body_index < world->body_count && !stop.stop_requested(); ++body_index)
     {
@@ -666,7 +654,6 @@ void collision_world::parse(const std::stop_token stop)
         memory.log.warning("[bvh] no triangles extracted; body simulation types: {}", histogram);
     }
 
-    // The map changed while it was being read: this geometry belongs to neither map.
     if (memory.process.load<std::uintptr_t>(world->holder) != world->world)
     {
         memory.log.info("[bvh] physics world replaced during the read; geometry discarded");
@@ -1387,4 +1374,4 @@ std::int32_t collision_world::build_recursive(std::int32_t start, std::int32_t e
     return node_index;
 }
 
-} // namespace simulation
+}

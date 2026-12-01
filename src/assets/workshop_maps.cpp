@@ -18,7 +18,6 @@ std::string lower(std::string_view text)
 
 bool is_part_name(const std::string& name)
 {
-    // <id>_000.vpk, <id>_001.vpk ...: data parts of a split archive, never opened on their own.
     if (name.size() < 8 || name.compare(name.size() - 4, 4, ".vpk") != 0)
         return false;
     const auto digits = name.substr(name.size() - 8, 3);
@@ -26,7 +25,6 @@ bool is_part_name(const std::string& name)
            std::all_of(digits.begin(), digits.end(), [](const unsigned char c) { return std::isdigit(c) != 0; });
 }
 
-// The archive that holds an item's directory: <id>_dir.vpk, else a single .vpk that is not a numbered part.
 std::filesystem::path item_archive(const std::filesystem::path& item)
 {
     std::error_code error;
@@ -45,7 +43,7 @@ std::filesystem::path item_archive(const std::filesystem::path& item)
     }
     return single;
 }
-} // namespace
+}
 
 void workshop_map_index::scan(const std::vector<std::filesystem::path>& content_roots)
 {
@@ -71,9 +69,7 @@ void workshop_map_index::scan(const std::vector<std::filesystem::path>& content_
 
             vpk_archive opened;
             if (!opened.open(archive.string()))
-                continue; // not a readable archive: skip it, keep going
-            // Two shapes exist: the map's files directly in the archive (maps/<name>/world_physics.vmdl_c), and the
-            // usual workshop shape, where the map is a whole archive stored as the entry maps/<name>.vpk.
+                continue;
             constexpr std::string_view physics = "/world_physics.vmdl_c";
             constexpr std::string_view nested = ".vpk";
             for (const auto& path : opened.list_prefix("maps/"))
@@ -108,7 +104,6 @@ std::string workshop_map_index::find(const std::vector<std::filesystem::path>& c
         return {};
     std::scoped_lock lock(m_mutex);
     const auto key = lower(map_name);
-    // An archive that disappeared (item unsubscribed) must not be returned; forget it and look again.
     if (const auto known = m_maps.find(key); known != m_maps.end())
     {
         std::error_code error;
@@ -122,4 +117,4 @@ std::string workshop_map_index::find(const std::vector<std::filesystem::path>& c
     const auto found = m_maps.find(key);
     return found == m_maps.end() ? std::string{} : found->second.archive;
 }
-} // namespace assets
+}

@@ -69,7 +69,6 @@ inline constexpr std::uint32_t pointer_button_action_mask = static_cast<std::uin
     return false;
 }
 
-// Which path delivered the calling thread's last input event (recorded in shot traces).
 enum class injection_backend : std::uint8_t
 {
     none,
@@ -95,11 +94,8 @@ public:
     };
 
     [[nodiscard]] static injection_backend last_injection_backend() noexcept { return s_last_injection_backend; }
-    // Resolves the injection back ends and starts the keyboard gate thread. Until it succeeds, and after
-    // disconnect(), the gateway sends nothing: every pointer/key call returns false.
     [[nodiscard]] bool connect() noexcept;
     [[nodiscard]] bool connected() const noexcept { return m_connected.load(std::memory_order_acquire); }
-    // Called only after every producer has stopped; also used by the destructor.
     void disconnect() noexcept;
     bool pointer(int dx, int dy, pointer_action actions) const noexcept;
     [[nodiscard]] bool injected_primary_down() const noexcept
@@ -107,10 +103,7 @@ public:
         return (m_injected_pointer_down.load(std::memory_order_acquire) &
                 static_cast<std::uint32_t>(pointer_action::primary_down)) != 0;
     }
-    // Relative pointer movement on behalf of the route walker: unlike every other sender it does not count as
-    // "someone else turned the view", which is what the walker itself watches for.
     bool walker_pointer(int dx, int dy) const noexcept;
-    // When another feature last sent relative pointer movement (steady_clock ticks, 0 = never).
     [[nodiscard]] std::int64_t foreign_pointer_ticks() const noexcept
     {
         return m_foreign_pointer_ticks.load(std::memory_order_acquire);
@@ -118,7 +111,6 @@ public:
     bool key(std::uint16_t virtual_key, bool pressed) const noexcept;
     bool keys(std::span<const key_transition> transitions) const noexcept;
 
-    // Keys the gate must never swallow (the application's own menu/exit keys). Set once before the first gate.
     using key_filter = bool (*)(std::uint16_t virtual_key);
     void set_protected_keys(key_filter is_protected) noexcept
     {
@@ -126,8 +118,6 @@ public:
     }
 
     void set_key_gate(std::uint16_t virtual_key, bool enabled) noexcept;
-    // Each feature that takes movement keys away from the player owns its own set; the gate is the union.
-    // Releasing one owner never frees keys another owner still wants.
     enum class gate_owner : std::uint8_t
     {
         auto_stop,
@@ -136,11 +126,9 @@ public:
         count
     };
     void set_movement_gate(gate_owner owner, std::span<const std::uint16_t> virtual_keys, bool enabled) noexcept;
-    // Frees every owner's keys at once (the menu opening, shutdown).
     void clear_movement_gates() noexcept;
     [[nodiscard]] bool physical_key_down(std::uint16_t virtual_key) const noexcept;
     [[nodiscard]] bool key_gate_held() const noexcept { return m_gate_physical_down.load(std::memory_order_acquire); }
-    // True when the last attempt to install the keyboard hook failed (the notice plate tells the player).
     [[nodiscard]] bool hook_failed() const noexcept { return m_hook_failed.load(std::memory_order_acquire); }
     [[nodiscard]] bool key_gate_ready() const noexcept { return m_gate_hook_ready.load(std::memory_order_acquire); }
 
@@ -204,9 +192,7 @@ private:
     HHOOK m_gate_hook{};
 };
 
-// The gateway the application connected, for features and scripts that send input. Bound once at startup by the
-// composition root; before that it refers to a disconnected gateway that sends nothing.
 void bind_input(input_gateway& gateway) noexcept;
 [[nodiscard]] input_gateway& bound_input() noexcept;
 
-} // namespace platform::windows
+}

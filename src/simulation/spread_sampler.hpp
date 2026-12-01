@@ -90,7 +90,6 @@ struct shotgun_pattern
     return result;
 }
 
-// Native pattern fallback consumes angle before radius.
 template<class PatternReader>
 [[nodiscard]] bool sample_spread(const spread_parameters& p, int pellet, PatternReader&& pattern,
                                  foundation::vec2& output)
@@ -153,4 +152,4 @@ template<class PatternReader>
     return true;
 }
 
-} // namespace simulation::detail
+}

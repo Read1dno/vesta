@@ -12,7 +12,7 @@ constexpr float epsilon{1.0e-8f};
 {
     return squared > epsilon ? std::sqrt(squared) : 0.0f;
 }
-} // namespace
+}
 
 float vec2::length() const noexcept
 {
@@ -118,4 +118,4 @@ vec3 rotate(const rotation& orientation, const vec3& value) noexcept
     return value + twice_cross * orientation.w + axis.cross(twice_cross);
 }
 
-} // namespace foundation
+}

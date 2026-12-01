@@ -90,8 +90,6 @@ void draw_players_tab()
              toggle_popup_row("Info Flags", p.m_info_flags.enabled, k_info_flag_settings_rows,
                               [&] { player_info_flag_settings_rows(p.m_info_flags); });
              auto& chams_cfg = config::visual_settings.m_chams;
-             // Antialiasing lives in the Chams row's popup: as a plain row it pushed
-             // the "Chams Occluded" row out of the card.
              toggle_popup_row(
                  "Chams", chams_cfg.enabled, 5,
                  [&]
@@ -167,8 +165,6 @@ void draw_players_tab()
                                   color_row("Body Hitbox Color", p.m_threat_module.body_color);
                                   slider_row("Fill Alpha", p.m_threat_module.fill_alpha, 0.0f, 255.0f, "", 1.0f);
                               });
-             // Sound ESP is a plain on/off row here; every knob lives behind the
-             // three-dots popup so it does not turn this tab into a scroll region.
              auto& s = config::visual_settings.m_sound;
              toggle_popup_row("Sound ESP", s.enabled, 4,
                               [&]
@@ -190,8 +186,6 @@ void draw_items_tab()
              toggle_row("Enable Item ESP", p.enabled);
              slider_row("Max Distance", p.max_distance, 5.0f, 150.0f, "", 1.0f);
              toggle_color_row("Show Icon", p.m_icon.enabled, p.m_icon.color);
-             // Distinct from the player row's "Show Name": one is a nickname, the
-             // other a weapon name, and they do not translate to the same word.
              toggle_row("Show Item Name", p.m_name.enabled);
          });
     card("item_filters", "FILTERS", 6,
@@ -432,7 +426,6 @@ void draw_effects_tab()
                               });
          });
 
-    // No Flash / No Smoke: the map drawn as lit surfaces with shadows, the same with edges, or edges only.
     static constexpr const char* world_styles[]{"Shaded", "Shaded + Lines", "Lines"};
     auto& no_flash = config::visual_settings.m_no_flash;
     card("no_flash", "NO FLASH", 1,
@@ -504,7 +497,7 @@ void draw_crosshair_tab()
                               });
          });
 }
-} // namespace
+}
 
 void menu_t::draw_visuals()
 {
@@ -533,4 +526,4 @@ void menu_t::draw_visuals()
     ImGui::EndChild();
     ImGui::PopStyleVar();
 }
-} // namespace ui
+}
